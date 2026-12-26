@@ -76,7 +76,11 @@ def _website(domain: str, url: str, raw: str) -> dict[str, JsonValue]:
 
 
 def _from_url(url: str, raw: str) -> dict[str, JsonValue]:
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        # urlsplit rejects an unbalanced "[" as a malformed IPv6 host.
+        raise QuickAddError(f"{raw!r} is not a valid URL") from None
     host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
     if parts.scheme not in ("http", "https") or not DOMAIN.match(host):
         raise QuickAddError(f"{raw!r} is not a valid URL")
