@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState, type ChangeEvent, type FormEvent } from 'react'
 import { ApiError, api, isRecord } from '../api/client'
 import type { Job, JsonValue } from '../api/types'
 import { PendingDrafts } from '../components/DraftReview'
+import { label } from '../format'
 
 const POLL_MS = 2000
 
@@ -12,8 +13,27 @@ function field(value: JsonValue, key: string): string | undefined {
   return typeof found === 'string' ? found : undefined
 }
 
+function notes(value: JsonValue): string[] {
+  if (!isRecord(value) || !Array.isArray(value.notes)) return []
+  return value.notes.filter((item): item is string => typeof item === 'string')
+}
+
 function isActive(jobs: Job[] | undefined): boolean {
   return (jobs ?? []).some((job) => job.status === 'queued' || job.status === 'running')
+}
+
+async function listInboxJobs(): Promise<Job[]> {
+  const [quickAdd, igImports] = await Promise.all([
+    api.listJobs({ kind: 'quick_add' }),
+    api.listJobs({ kind: 'ig_export_import' }),
+  ])
+  const byId = new Map<number, Job>()
+  for (const item of [...quickAdd, ...igImports]) {
+    if (item.kind === 'quick_add' || item.kind === 'ig_export_import') {
+      byId.set(item.id, item)
+    }
+  }
+  return [...byId.values()].sort((a, b) => a.id - b.id)
 }
 
 interface LineError {
@@ -37,14 +57,21 @@ export function QuickAddPage() {
   const [text, setText] = useState('')
   const [sent, setSent] = useState<string[]>([])
   const jobs = useQuery({
-    queryKey: ['jobs', 'quick_add'],
-    queryFn: () => api.listJobs({ kind: 'quick_add' }),
+    queryKey: ['jobs', 'inbox'],
+    queryFn: listInboxJobs,
     refetchInterval: (query) => (isActive(query.state.data) ? POLL_MS : false),
   })
   const add = useMutation({
     mutationFn: (items: string[]) => api.quickAdd(items),
     onSuccess: async () => {
       setText('')
+      await queryClient.invalidateQueries({ queryKey: ['jobs'] })
+    },
+  })
+  const importIg = useMutation({
+    mutationFn: ({ filename, content }: { filename: string; content: string }) =>
+      api.importInstagramSaved(filename, content),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['jobs'] })
     },
   })
@@ -58,6 +85,16 @@ export function QuickAddPage() {
     if (items.length === 0) return
     setSent(items)
     add.mutate(items)
+  }
+
+  const onIgFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    if (!file) return
+    const filename = file.name
+    const content = await file.text()
+    input.value = ''
+    importIg.mutate({ filename, content })
   }
 
   const perLine = add.error ? lineErrors(add.error, sent) : []
@@ -94,6 +131,25 @@ export function QuickAddPage() {
         </div>
       )}
 
+      <div className="ig-import">
+        <h2>Import IG Saved export</h2>
+        <label htmlFor="ig-export-file">Import IG Saved export (.json or .html)</label>
+        <input
+          id="ig-export-file"
+          type="file"
+          accept=".json,.html"
+          disabled={importIg.isPending}
+          onChange={onIgFileChange}
+        />
+        {importIg.isPending && <p role="status">Uploading IG export…</p>}
+        {importIg.isSuccess && (
+          <p role="status">
+            Queued IG export job {importIg.data.id} ({field(importIg.data.payload, 'filename') ?? 'export'}).
+          </p>
+        )}
+        {importIg.error && <p role="alert">Could not import IG export: {importIg.error.message}</p>}
+      </div>
+
       <h2>Jobs</h2>
       {jobs.isPending && <p role="status">Loading jobs…</p>}
       {jobs.error && <p role="alert">Could not load jobs: {jobs.error.message}</p>}
@@ -110,17 +166,40 @@ export function QuickAddPage() {
             </tr>
           </thead>
           <tbody>
-            {[...jobs.data].reverse().map((job) => (
-              <tr key={job.id}>
-                <td>{job.id}</td>
-                <td>{field(job.payload, 'raw')}</td>
-                <td>{field(job.result, 'resolved_kind') ?? field(job.payload, 'input_kind')}</td>
-                <td>
-                  <span className={`badge status-${job.status}`}>{job.status}</span>
-                </td>
-                <td>{job.error ?? (job.attempts > 0 ? `${job.attempts} attempt(s)` : '')}</td>
-              </tr>
-            ))}
+            {[...jobs.data].reverse().map((job) => {
+              const jobNotes = notes(job.result)
+              const inputText =
+                job.kind === 'ig_export_import' ? field(job.payload, 'filename') : field(job.payload, 'raw')
+              const kindText =
+                field(job.result, 'resolved_kind') ??
+                field(job.payload, 'input_kind') ??
+                (job.kind === 'ig_export_import' ? label(job.kind) : undefined)
+              return (
+                <tr key={job.id}>
+                  <td>{job.id}</td>
+                  <td>{inputText}</td>
+                  <td>{kindText}</td>
+                  <td>
+                    <span className={`badge status-${job.status}`}>{job.status}</span>
+                  </td>
+                  <td>
+                    {job.error ? (
+                      job.error
+                    ) : jobNotes.length > 0 ? (
+                      <ul className="plain">
+                        {jobNotes.map((note, index) => (
+                          <li key={index}>{note}</li>
+                        ))}
+                      </ul>
+                    ) : job.attempts > 0 ? (
+                      `${job.attempts} attempt(s)`
+                    ) : (
+                      ''
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
           </tbody>
         </table>
       )}

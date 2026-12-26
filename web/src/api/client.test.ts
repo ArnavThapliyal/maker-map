@@ -69,4 +69,82 @@ describe('api client', () => {
     vi.stubGlobal('fetch', vi.fn(async () => Promise.reject(new TypeError('Failed to fetch'))))
     await expect(api.listJobs()).rejects.toThrow('Failed to fetch')
   })
+
+  it('calls Stage 4 endpoints and handles 204 on POST /recent', async () => {
+    const fetchMock = mockFetch({
+      'POST /search/nl': {
+        body: {
+          results: [],
+          applied_filters: {
+            q: 'perfume',
+            entity_type: null,
+            category: 'perfume',
+            shipping_scope: null,
+            origin_country: null,
+            price_tier: null,
+            format: null,
+          },
+          parser: 'rules',
+          note: 'No LLM configured',
+        },
+      },
+      'GET /recent': { body: [] },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': {
+        body: {
+          effective_date: '2026-12-01',
+          disclaimer: 'Rough estimate.',
+          countries: [],
+          currencies: ['EUR'],
+          chapters: [],
+          category_chapters: {},
+        },
+      },
+      'POST /duty/estimate': {
+        body: {
+          kind: 'domestic',
+          message: 'No import duty applies.',
+          origin_country: 'IN',
+          destination_country: 'IN',
+          hs_chapter: '33',
+          hs_description: 'Essential oils',
+          currency: 'INR',
+          exchange_rate: null,
+          steps: [],
+          totals: { item: 100, shipping: 0, duty: 0, tax: 0, fees: 0, total: 100 },
+          effective_date: '2026-12-01',
+          disclaimer: 'Rough estimate.',
+          warnings: [],
+        },
+      },
+      'POST /imports/instagram-saved': {
+        status: 201,
+        body: { id: 9, kind: 'ig_export_import', status: 'queued' },
+      },
+    })
+
+    const nl = await api.searchNL({ query: 'perfume', filters: { category: 'perfume' } })
+    expect(nl.parser).toBe('rules')
+    await expect(api.listRecent(5)).resolves.toEqual([])
+    await expect(api.recordRecent('entity-1')).resolves.toBeUndefined()
+    await expect(api.getDutyMeta()).resolves.toMatchObject({ effective_date: '2026-12-01' })
+    await expect(
+      api.estimateDuty({
+        origin_country: 'IN',
+        destination_country: 'IN',
+        hs_chapter: '33',
+        shipping_scope: 'domestic_only',
+        item_value: 100,
+        shipping_cost: 0,
+        currency: 'INR',
+      }),
+    ).resolves.toMatchObject({ kind: 'domestic' })
+    await expect(api.importInstagramSaved('saved.json', '{}')).resolves.toMatchObject({ id: 9 })
+
+    const sent = calls(fetchMock)
+    expect(sent[0].body).toEqual({ query: 'perfume', filters: { category: 'perfume' } })
+    expect([...sent[1].url.searchParams]).toEqual([['limit', '5']])
+    expect(sent[2].body).toEqual({ entity_id: 'entity-1' })
+    expect(sent[5].body).toEqual({ filename: 'saved.json', content: '{}' })
+  })
 })

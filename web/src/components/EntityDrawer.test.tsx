@@ -1,0 +1,204 @@
+import { screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it } from 'vitest'
+import type { DutyEstimateResponse, DutyMeta } from '../api/types'
+import { calls, entity, mockFetch, renderPage } from '../test/utils'
+import { EntityDrawer } from './EntityDrawer'
+
+const META: DutyMeta = {
+  effective_date: '2026-12-01',
+  disclaimer: 'Rough estimate. Actual duty depends on exact HS code, trade agreements, declared value and the courier.',
+  countries: [
+    { code: 'IN', name: 'India', currency: 'INR' },
+    { code: 'US', name: 'United States', currency: 'USD' },
+  ],
+  currencies: ['EUR', 'INR', 'USD'],
+  chapters: [
+    { chapter: '33', description: 'Essential oils and perfumery' },
+    { chapter: '94', description: 'Furniture, lighting, prefabricated buildings' },
+  ],
+  category_chapters: { perfume: '33', furniture: '94' },
+}
+
+const ESTIMATE: DutyEstimateResponse = {
+  kind: 'estimate',
+  message: 'Estimated import charges for India.',
+  origin_country: 'SE',
+  destination_country: 'IN',
+  hs_chapter: '94',
+  hs_description: 'Furniture, lighting, prefabricated buildings',
+  currency: 'INR',
+  exchange_rate: 89.1,
+  steps: [
+    {
+      label: 'Customs value (CIF)',
+      detail: '250 EUR + 40 EUR shipping = 290 EUR x 89.1 = 25839 INR',
+      amount: 25839,
+      source: { label: 'Indian Customs Valuation Rules', url: 'https://cbic.gov.in/valuation' },
+    },
+    {
+      label: 'Import duty',
+      detail: '20% MFN average for HS 94',
+      amount: 5167.8,
+      source: { label: 'World Bank WITS', url: 'https://wits.worldbank.org/' },
+    },
+  ],
+  totals: { item: 22275, shipping: 3564, duty: 5167.8, tax: 5581.22, fees: 500, total: 37088.02 },
+  effective_date: '2026-12-01',
+  disclaimer: META.disclaimer,
+  warnings: [],
+}
+
+describe('EntityDrawer', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+  })
+
+  it('records a recent view when opened and keeps the duty estimator collapsed by default', async () => {
+    let recentCount = 0
+    const fetchMock = mockFetch({
+      'GET /entities/swedish-wood': {
+        body: entity({
+          id: 'swedish-wood',
+          name: 'Nordic Woodcraft',
+          origin_country: 'SE',
+          shipping_scope: 'international',
+          categories: ['furniture'],
+        }),
+      },
+      'POST /recent': () => {
+        recentCount += 1
+        return { status: 204 }
+      },
+    })
+    renderPage(<EntityDrawer />, '/?entity=swedish-wood')
+
+    expect(await screen.findByRole('heading', { name: 'Nordic Woodcraft' })).toBeInTheDocument()
+    await waitFor(() => expect(recentCount).toBe(1))
+    expect(calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/recent')?.body).toEqual({
+      entity_id: 'swedish-wood',
+    })
+
+    const summary = screen.getByText('Import duty estimator')
+    const details = summary.closest('details')
+    expect(details).not.toBeNull()
+    expect(details).not.toHaveAttribute('open')
+  })
+
+  it('prefills category chapter, remembers destination in localStorage, and renders estimate steps and totals', async () => {
+    window.localStorage.setItem('maker_map_duty_destination', 'US')
+    const fetchMock = mockFetch({
+      'GET /entities/swedish-wood': {
+        body: entity({
+          id: 'swedish-wood',
+          name: 'Nordic Woodcraft',
+          origin_country: 'SE',
+          shipping_scope: 'international',
+          categories: ['furniture'],
+        }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+      'POST /duty/estimate': { body: ESTIMATE },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=swedish-wood')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+    expect(await screen.findByLabelText('Destination country')).toHaveValue('US')
+    expect(screen.getByLabelText('Category / HS chapter')).toHaveValue('94')
+
+    await user.selectOptions(screen.getByLabelText('Destination country'), 'IN')
+    expect(window.localStorage.getItem('maker_map_duty_destination')).toBe('IN')
+
+    const itemInput = screen.getByLabelText('Item value')
+    await user.clear(itemInput)
+    await user.type(itemInput, '250')
+    const shippingInput = screen.getByLabelText('Shipping')
+    await user.clear(shippingInput)
+    await user.type(shippingInput, '40')
+    await user.click(screen.getByRole('button', { name: 'Estimate duty' }))
+
+    expect(await screen.findByText('Estimated import charges for India.')).toBeInTheDocument()
+    expect(screen.getByText(/Customs value \(CIF\):/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Indian Customs Valuation Rules' })).toHaveAttribute(
+      'href',
+      'https://cbic.gov.in/valuation',
+    )
+    expect(screen.getByRole('link', { name: 'World Bank WITS' })).toHaveAttribute(
+      'href',
+      'https://wits.worldbank.org/',
+    )
+    expect(screen.getByText('37088.02 INR')).toBeInTheDocument()
+    expect(screen.getByText('Data effective: 2026-12-01')).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent(META.disclaimer)
+
+    const estimateCall = calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/duty/estimate')
+    expect(estimateCall?.body).toEqual({
+      origin_country: 'SE',
+      destination_country: 'IN',
+      hs_chapter: '94',
+      shipping_scope: 'international',
+      item_value: 250,
+      shipping_cost: 40,
+      currency: 'EUR',
+    })
+  })
+
+  it.each<{ kind: DutyEstimateResponse['kind']; message: string; totals: DutyEstimateResponse['totals'] }>([
+    {
+      kind: 'domestic',
+      message: 'No import duty applies for domestic orders.',
+      totals: { item: 100, shipping: 10, duty: 0, tax: 0, fees: 0, total: 110 },
+    },
+    {
+      kind: 'not_shipped',
+      message: 'This seller ships only within India.',
+      totals: null,
+    },
+    {
+      kind: 'unsupported',
+      message: 'No duty rules available for JP.',
+      totals: null,
+    },
+  ])('renders $kind duty responses cleanly', async ({ kind, message, totals }) => {
+    mockFetch({
+      'GET /entities/e1': {
+        body: entity({ id: 'e1', origin_country: 'IN', shipping_scope: 'domestic_only', categories: ['perfume'] }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+      'POST /duty/estimate': {
+        body: {
+          kind,
+          message,
+          origin_country: 'IN',
+          destination_country: 'US',
+          hs_chapter: '33',
+          hs_description: 'Essential oils and perfumery',
+          currency: 'INR',
+          exchange_rate: null,
+          steps: [],
+          totals,
+          effective_date: '2026-12-01',
+          disclaimer: META.disclaimer,
+          warnings: [],
+        },
+      },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=e1')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+    await user.click(await screen.findByRole('button', { name: 'Estimate duty' }))
+
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(screen.getByText('Data effective: 2026-12-01')).toBeInTheDocument()
+    expect(screen.getByRole('note')).toHaveTextContent(META.disclaimer)
+    if (totals) {
+      expect(screen.getByText('110.00 INR')).toBeInTheDocument()
+    } else {
+      expect(screen.queryByText('Duty')).not.toBeInTheDocument()
+    }
+  })
+})

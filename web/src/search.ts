@@ -12,6 +12,16 @@ export const PRICE_TIERS: readonly PriceTier[] = ['budget', 'mid', 'premium']
 export const FILTER_KEYS = ['q', 'entity_type', 'category', 'shipping_scope', 'origin_country', 'price_tier', 'format'] as const
 export type FilterKey = (typeof FILTER_KEYS)[number]
 
+export const FILTER_LABELS: Record<FilterKey, string> = {
+  q: 'Keywords',
+  entity_type: 'Entity type',
+  category: 'Category',
+  shipping_scope: 'Shipping scope',
+  origin_country: 'Origin country',
+  price_tier: 'Price tier',
+  format: 'Format',
+}
+
 function pick<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
   return allowed.find((item) => item === value)
 }
@@ -35,13 +45,13 @@ export function filtersFromParams(params: URLSearchParams): EntityFilters {
   }
 }
 
-export function useEntitySearch(filters: EntityFilters) {
-  return useQuery({ queryKey: ['entities', filters], queryFn: () => api.listEntities(filters) })
+export function useEntitySearch(filters: EntityFilters, enabled = true) {
+  return useQuery({ queryKey: ['entities', filters], queryFn: () => api.listEntities(filters), enabled })
 }
 
 // Flags, drafts and entities change together (a flag queues a draft, approving one edits
 // the entity and resolves the flag), so every mutation refreshes all of them.
-const RECORD_QUERY_KEYS = ['entities', 'entity', 'flags', 'drafts', 'draft'] as const
+const RECORD_QUERY_KEYS = ['entities', 'entity', 'flags', 'drafts', 'draft', 'recent'] as const
 
 export function refreshRecords(queryClient: QueryClient): Promise<unknown> {
   return Promise.all(RECORD_QUERY_KEYS.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))

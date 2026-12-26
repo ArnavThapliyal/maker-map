@@ -127,3 +127,97 @@ export interface ValidationIssue {
   path: string
   message: string
 }
+
+export interface AppliedFilters {
+  q: string | null
+  entity_type: EntityType | null
+  category: string | null
+  shipping_scope: ShippingScope | 'domestic' | null
+  origin_country: string | null
+  price_tier: PriceTier | null
+  format: string | null
+}
+
+export interface NLSearchRequest {
+  query: string
+  filters?: Omit<EntityFilters, 'q' | 'limit' | 'offset'>
+  limit?: number
+  offset?: number
+}
+
+export interface NLSearchResponse {
+  results: Entity[]
+  applied_filters: AppliedFilters
+  parser: 'llm' | 'rules'
+  note: string | null
+}
+
+export interface DutyCountry {
+  code: string
+  name: string
+  currency: string
+}
+
+export interface DutyChapter {
+  chapter: string
+  description: string
+}
+
+export interface DutyMeta {
+  effective_date: string
+  disclaimer: string
+  countries: DutyCountry[]
+  currencies: string[]
+  chapters: DutyChapter[]
+  category_chapters: Record<string, string>
+}
+
+export interface DutyEstimateRequest {
+  origin_country: string
+  destination_country: string
+  hs_chapter?: string
+  category?: string
+  shipping_scope?: ShippingScope
+  item_value: number
+  shipping_cost: number
+  currency: string
+}
+
+export type DutyEstimateKind = 'estimate' | 'domestic' | 'not_shipped' | 'unsupported'
+
+export interface DutySource {
+  label: string
+  url: string
+}
+
+export interface DutyStep {
+  label: string
+  detail: string
+  amount: number | null
+  source: DutySource | null
+}
+
+export interface DutyTotals {
+  item: number
+  shipping: number
+  duty: number
+  tax: number
+  fees: number
+  total: number
+}
+
+export interface DutyEstimateResponse {
+  kind: DutyEstimateKind
+  message: string | null
+  origin_country: string
+  destination_country: string
+  hs_chapter: string | null
+  hs_description: string | null
+  currency: string
+  exchange_rate: number | null
+  steps: DutyStep[]
+  totals: DutyTotals | null
+  effective_date: string
+  disclaimer: string
+  warnings: string[]
+}

@@ -21,9 +21,11 @@ export function mockFetch(routes: Record<string, Handler | MockResponse>) {
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
     const result = typeof route === 'function' ? route(body, url) : route
     if (!result) return new Response(JSON.stringify({ detail: `no mock for ${key}` }), { status: 500 })
-    return new Response(JSON.stringify(result.body ?? null), {
-      status: result.status ?? 200,
-      headers: { 'Content-Type': 'application/json' },
+    const status = result.status ?? 200
+    const payload = status === 204 || status === 205 || status === 304 ? null : JSON.stringify(result.body ?? null)
+    return new Response(payload, {
+      status,
+      headers: payload === null ? undefined : { 'Content-Type': 'application/json' },
     })
   })
   vi.stubGlobal('fetch', fetchMock)

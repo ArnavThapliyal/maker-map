@@ -320,3 +320,152 @@ td {
     height: 22rem;
   }
 }
+
+.nl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.nl-note,
+.nl-fallback {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 0.9rem;
+}
+
+.pill button {
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
+  line-height: 1;
+}
+
+.recent-strip {
+  margin: 0 0 1rem;
+  padding: 0.65rem 0.85rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.recent-strip h2 {
+  margin: 0 0 0.45rem;
+  font-size: 0.95rem;
+}
+
+.recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-chip {
+  font-size: 0.875rem;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+}
+
+.duty-estimator {
+  margin-top: 1.25rem;
+  padding: 0.75rem;
+  background: #f9fafb;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.duty-estimator summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.duty-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.duty-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.duty-result {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.duty-steps {
+  margin: 0.5rem 0;
+  padding-left: 1.25rem;
+}
+
+.duty-steps li {
+  margin-bottom: 0.35rem;
+}
+
+.duty-disclaimer {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.65rem;
+  background: #fef3c7;
+  border: 1px solid #f59e0b;
+  border-radius: 4px;
+  font-size: 0.9rem;
+}
+
+.duty-not_shipped,
+.duty-unsupported {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.duty-domestic {
+  background: #d1fae5;
+}
+
+.duty-estimate {
+  background: #dbeafe;
+}
+
+.ig-import {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.ig-import h2 {
+  margin: 0 0 0.4rem;
+  font-size: 1rem;
+}
+
+.ig-import label {
+  display: block;
+  margin-bottom: 0.35rem;
+}

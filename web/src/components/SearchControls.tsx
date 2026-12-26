@@ -1,21 +1,25 @@
 import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import type { NLSearchRequest } from '../api/types'
 import { label } from '../format'
-import { ENTITY_TYPES, FILTER_KEYS, PRICE_TIERS, SCOPES, withParam, type FilterKey } from '../search'
+import {
+  ENTITY_TYPES,
+  FILTER_KEYS,
+  FILTER_LABELS,
+  PRICE_TIERS,
+  SCOPES,
+  filtersFromParams,
+  withParam,
+  type FilterKey,
+} from '../search'
 
 interface Props {
   /** Filters the page fixes itself, such as the Websites view's entity type and scope. */
   hidden?: readonly FilterKey[]
-}
-
-const LABELS: Record<FilterKey, string> = {
-  q: 'Keywords',
-  entity_type: 'Entity type',
-  category: 'Category',
-  shipping_scope: 'Shipping scope',
-  origin_country: 'Origin country',
-  price_tier: 'Price tier',
-  format: 'Format',
+  nlMode?: boolean
+  onNlModeChange?: (enabled: boolean) => void
+  onNlSearch?: (query: string, filters: NonNullable<NLSearchRequest['filters']>) => void
+  onPlainSearch?: () => void
 }
 
 const OPTIONS: Partial<Record<FilterKey, readonly string[]>> = {
@@ -30,10 +34,11 @@ const PLACEHOLDERS: Partial<Record<FilterKey, string>> = {
   format: 'decants',
 }
 
-export function SearchControls({ hidden = [] }: Props) {
+export function SearchControls({ hidden = [], nlMode = false, onNlModeChange, onNlSearch, onPlainSearch }: Props) {
   const [params, setParams] = useSearchParams()
 
   const apply = (form: HTMLFormElement) => {
+    onPlainSearch?.()
     const data = new FormData(form)
     setParams((prev) => {
       let next = prev
@@ -47,7 +52,21 @@ export function SearchControls({ hidden = [] }: Props) {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    apply(event.currentTarget)
+    const form = event.currentTarget
+    const data = new FormData(form)
+    const rawQ = String(data.get('q') ?? '').trim()
+    if (nlMode && onNlSearch && rawQ) {
+      const next = new URLSearchParams()
+      for (const key of FILTER_KEYS) {
+        if (key === 'q' || hidden.includes(key)) continue
+        const value = String(data.get(key) ?? '').trim()
+        if (value) next.set(key, value)
+      }
+      const { q: _q, limit: _limit, offset: _offset, ...explicitFilters } = filtersFromParams(next)
+      onNlSearch(rawQ, explicitFilters)
+      return
+    }
+    apply(form)
   }
 
   const facets = FILTER_KEYS.filter((key) => key !== 'q' && !hidden.includes(key))
@@ -57,9 +76,21 @@ export function SearchControls({ hidden = [] }: Props) {
     <form key={params.toString()} className="search" role="search" onSubmit={onSubmit}>
       <div className="search-row">
         <label htmlFor="search-q" className="visually-hidden">
-          {LABELS.q}
+          {FILTER_LABELS.q}
         </label>
-        <input id="search-q" name="q" type="search" placeholder="Search makers and stores" defaultValue={params.get('q') ?? ''} />
+        <input
+          id="search-q"
+          name="q"
+          type="search"
+          placeholder={nlMode ? 'Ask in plain English, e.g. cheap perfume decants in India' : 'Search makers and stores'}
+          defaultValue={params.get('q') ?? ''}
+        />
+        {onNlModeChange && (
+          <label className="nl-toggle">
+            <input type="checkbox" checked={nlMode} onChange={(e) => onNlModeChange(e.target.checked)} />
+            Natural language
+          </label>
+        )}
         <button type="submit">Search</button>
       </div>
       <fieldset className="facets">
@@ -69,9 +100,13 @@ export function SearchControls({ hidden = [] }: Props) {
           const id = `facet-${key}`
           return (
             <div key={key} className="facet">
-              <label htmlFor={id}>{LABELS[key]}</label>
+              <label htmlFor={id}>{FILTER_LABELS[key]}</label>
               {options ? (
-                <select id={id} name={key} defaultValue={params.get(key) ?? ''} onChange={(e) => {
+                <select
+                  id={id}
+                  name={key}
+                  defaultValue={params.get(key) ?? ''}
+                  onChange={(e) => {
                     if (e.currentTarget.form) apply(e.currentTarget.form)
                   }}
                 >

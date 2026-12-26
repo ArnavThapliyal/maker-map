@@ -96,4 +96,69 @@ describe('QuickAddPage', () => {
     renderPage(<QuickAddPage />)
     expect(await screen.findByText('Could not load jobs: boom')).toBeInTheDocument()
   })
+
+  it('uploads an IG Saved export file and lists ig_export_import jobs with their result notes', async () => {
+    let igJobs: Job[] = []
+    const fetchMock = mockFetch({
+      'GET /jobs': (_body, url) => ({
+        body:
+          url.searchParams.get('kind') === 'ig_export_import'
+            ? igJobs
+            : [job({ id: 1, kind: 'quick_add', status: 'done', attempts: 1 })],
+      }),
+      'GET /drafts': { body: [] },
+      'POST /imports/instagram-saved': () => {
+        const created = job({
+          id: 10,
+          kind: 'ig_export_import',
+          payload: { filename: 'saved_posts.json', size: 42 },
+          status: 'done',
+          attempts: 1,
+          result: {
+            resolved_kind: null,
+            evidence: [],
+            notes: ['queued 3 handles', 'skipped 2 links that are not profiles', 'skipped 1 duplicates'],
+          },
+        })
+        igJobs = [created]
+        return { status: 201, body: created }
+      },
+    })
+    const user = userEvent.setup()
+    renderPage(<QuickAddPage />)
+
+    const fileInput = await screen.findByLabelText(/Import IG Saved export/i)
+    const file = new File(['{"saved_saved_media":[]}'], 'saved_posts.json', { type: 'application/json' })
+    await user.upload(fileInput, file)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Queued IG export job 10 (saved_posts.json).')
+    const postCall = calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/imports/instagram-saved')
+    expect(postCall?.body).toEqual({ filename: 'saved_posts.json', content: '{"saved_saved_media":[]}' })
+
+    const igRow = (await screen.findByText('saved_posts.json')).closest('tr')
+    expect(igRow).not.toBeNull()
+    expect(within(igRow as HTMLElement).getByText('ig export import')).toBeInTheDocument()
+    expect(within(igRow as HTMLElement).getByText('queued 3 handles')).toBeInTheDocument()
+    expect(within(igRow as HTMLElement).getByText('skipped 2 links that are not profiles')).toBeInTheDocument()
+    expect(within(igRow as HTMLElement).getByText('skipped 1 duplicates')).toBeInTheDocument()
+    expect(screen.getByText('@veter.atelier')).toBeInTheDocument()
+  })
+
+  it('shows an error alert when IG Saved export upload fails', async () => {
+    mockFetch({
+      'GET /jobs': { body: [] },
+      'GET /drafts': { body: [] },
+      'POST /imports/instagram-saved': { status: 422, body: { detail: 'filename must end in .json or .html' } },
+    })
+    const user = userEvent.setup({ applyAccept: false })
+    renderPage(<QuickAddPage />)
+
+    const fileInput = await screen.findByLabelText(/Import IG Saved export/i)
+    const file = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+    await user.upload(fileInput, file)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not import IG export: filename must end in .json or .html',
+    )
+  })
 })

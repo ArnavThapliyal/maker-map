@@ -2,6 +2,9 @@ import type {
   Draft,
   DraftDetail,
   DraftStatus,
+  DutyEstimateRequest,
+  DutyEstimateResponse,
+  DutyMeta,
   Entity,
   EntityFilters,
   FlagCreated,
@@ -10,6 +13,8 @@ import type {
   FlagType,
   Job,
   JobStatus,
+  NLSearchRequest,
+  NLSearchResponse,
   ValidationIssue,
 } from './types'
 
@@ -68,6 +73,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = init?.body ? { 'Content-Type': 'application/json' } : undefined
   const response = await fetch(`${API_URL}${path}`, { ...init, headers })
   if (!response.ok) throw await toApiError(response)
+  if (response.status === 204) return undefined as T
   return (await response.json()) as T
 }
 
@@ -86,12 +92,19 @@ function query(params: object): string {
 
 export const api = {
   listEntities: (filters: EntityFilters = {}) => request<Entity[]>(`/entities${query(filters)}`),
+  searchNL: (body: NLSearchRequest) => post<NLSearchResponse>('/search/nl', body),
   getEntity: (id: string) => request<Entity>(`/entities/${encodeURIComponent(id)}`),
+  listRecent: (limit?: number) => request<Entity[]>(`/recent${query({ limit })}`),
+  recordRecent: (entityId: string) => post<void>('/recent', { entity_id: entityId }),
+  getDutyMeta: () => request<DutyMeta>('/duty/meta'),
+  estimateDuty: (body: DutyEstimateRequest) => post<DutyEstimateResponse>('/duty/estimate', body),
   createFlag: (entityId: string, type: FlagType, note?: string) =>
     post<FlagCreated>(`/entities/${encodeURIComponent(entityId)}/flags`, note ? { type, note } : { type }),
   listFlags: (status?: FlagStatus) => request<FlagRow[]>(`/flags${query({ status })}`),
   setFlagStatus: (id: number, status: FlagStatus) => post<FlagRow>(`/flags/${id}`, { status }, 'PATCH'),
   quickAdd: (items: string[]) => post<Job[]>('/quick-add', { items }),
+  importInstagramSaved: (filename: string, content: string) =>
+    post<Job>('/imports/instagram-saved', { filename, content }),
   listJobs: (filters: { kind?: string; status?: JobStatus } = {}) => request<Job[]>(`/jobs${query(filters)}`),
   listDrafts: (status?: DraftStatus) => request<Draft[]>(`/drafts${query({ status })}`),
   getDraft: (id: number) => request<DraftDetail>(`/drafts/${id}`),

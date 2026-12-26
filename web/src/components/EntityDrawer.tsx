@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Entity } from '../api/types'
 import { formatDate, label } from '../format'
 import { useDrawer } from '../search'
+import { DutyEstimator } from './DutyEstimator'
 import { FlagDialog } from './FlagDialog'
 
 function Record({ entity }: { entity: Entity }) {
@@ -89,12 +90,29 @@ function Record({ entity }: { entity: Entity }) {
 
 export function EntityDrawer() {
   const { entityId, close } = useDrawer()
+  const queryClient = useQueryClient()
   const [flagging, setFlagging] = useState(false)
   const { data, isPending, error } = useQuery({
     queryKey: ['entity', entityId],
     queryFn: () => api.getEntity(entityId ?? ''),
     enabled: entityId !== null,
   })
+
+  useEffect(() => {
+    if (entityId === null) return
+    let active = true
+    api
+      .recordRecent(entityId)
+      .then(() => {
+        if (active) return queryClient.invalidateQueries({ queryKey: ['recent'] })
+      })
+      .catch(() => {
+        // Ignore view-tracking errors so they do not disrupt viewing the entity.
+      })
+    return () => {
+      active = false
+    }
+  }, [entityId, queryClient])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -122,6 +140,7 @@ export function EntityDrawer() {
             Flag this record
           </button>
           <Record entity={data} />
+          <DutyEstimator key={data.id} entity={data} />
           {flagging && <FlagDialog entityId={data.id} entityName={data.name} onClose={() => setFlagging(false)} />}
         </>
       )}
