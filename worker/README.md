@@ -76,7 +76,7 @@ With Docker Compose, from the repo root, `docker compose up --build` runs the wo
 
 ## SearXNG
 
-`searxng/settings.yml` enables the `json` output format and turns the rate limiter off, for an instance reachable only by the worker. Compose mounts it read-only and passes `SEARXNG_SECRET`, which overrides `server.secret_key`; set it to a random value, for example the output of `openssl rand -hex 32`. When you run SearXNG another way, replace `server.secret_key` in the file instead.
+`searxng/settings.yml` enables the `json` output format and turns the rate limiter off, for an instance reachable only by the worker. `searxng/limiter.toml` exists only so SearXNG does not warn about a missing file at start. Compose mounts both read-only and passes `SEARXNG_SECRET`, which overrides `server.secret_key`; set it to a random value, for example the output of `openssl rand -hex 32`. When you run SearXNG another way, replace `server.secret_key` in the file instead.
 
 ## Test
 

@@ -1,0 +1,4 @@
+# SearXNG reads this file at start even with the limiter off (settings.yml server.limiter: false);
+# without it, every start logs a "missing config file" warning. Only the worker can reach this instance.
+[botdetection.ip_limit]
+link_token = false

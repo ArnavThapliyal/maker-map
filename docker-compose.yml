@@ -60,6 +60,7 @@ services:
     image: searxng/searxng:2026.12.25-9d6818d9a
     volumes:
       - ./worker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+      - ./worker/searxng/limiter.toml:/etc/searxng/limiter.toml:ro
     environment:
       # Overrides server.secret_key in settings.yml; set SEARXNG_SECRET in your shell or a .env file.
       SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-maker-map-placeholder}
