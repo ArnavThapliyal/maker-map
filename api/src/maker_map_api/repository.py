@@ -508,12 +508,15 @@ def claim_job(
         kind_params = list(kinds)
     with conn:
         # A job whose worker died on its last allowed attempt would otherwise be reclaimed forever.
-        conn.execute(
+        expired = conn.execute(
             "UPDATE jobs SET status = 'failed', error = 'lease expired on final attempt', "
             "claimed_by = NULL, lease_expires_at = NULL, updated_at = ? "
-            "WHERE status = 'running' AND lease_expires_at < ? AND attempts >= ?",
+            "WHERE status = 'running' AND lease_expires_at < ? AND attempts >= ? "
+            "RETURNING payload",
             (current, current, MAX_ATTEMPTS),
-        )
+        ).fetchall()
+        for failed in expired:
+            _set_linked_flag(conn, _flag_id_of(json.loads(failed["payload"])), "open")
         row = conn.execute(
             "UPDATE jobs SET status = 'running', attempts = attempts + 1, claimed_by = ?, "
             "lease_expires_at = ?, updated_at = ? "

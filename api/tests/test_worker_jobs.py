@@ -117,10 +117,10 @@ def test_lease_still_valid_is_not_reclaimed(client: TestClient, db_path: Path) -
     assert job is None
 
 
-def test_expired_lease_on_final_attempt_fails_the_job(
-    client: TestClient, db_path: Path
+def test_expired_lease_on_final_attempt_fails_job_and_reopens_flag(
+    seeded: TestClient, db_path: Path
 ) -> None:
-    job_id = queue_one(client)
+    created = seeded.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"}).json()
     conn = db.connect(db_path)
     try:
         for minute in ("00", "11", "22"):
@@ -135,10 +135,12 @@ def test_expired_lease_on_final_attempt_fails_the_job(
         conn.close()
 
     assert job is None
-    failed = client.get("/jobs", params={"status": "failed"}).json()
+    failed = seeded.get("/jobs", params={"status": "failed"}).json()
     assert [(j["id"], j["attempts"], j["error"]) for j in failed] == [
-        (job_id, 3, "lease expired on final attempt")
+        (created["job"]["id"], 3, "lease expired on final attempt")
     ]
+    flags = {f["id"]: f["status"] for f in seeded.get("/flags").json()}
+    assert flags[created["flag"]["id"]] == "open"
 
 
 def test_heartbeat_extends_lease(client: TestClient, db_path: Path) -> None:
@@ -236,7 +238,8 @@ def test_non_retryable_failure_reopens_reverify_flag(seeded: TestClient) -> None
     ).json()
 
     assert job["status"] == "failed"
-    assert seeded.get("/flags").json()[0]["status"] == "open"
+    flags = {f["id"]: f["status"] for f in seeded.get("/flags").json()}
+    assert flags[created["flag"]["id"]] == "open"
 
 
 def test_complete_without_draft_stores_result(client: TestClient) -> None:
