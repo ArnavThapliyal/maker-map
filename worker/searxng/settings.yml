@@ -1,0 +1,19 @@
+# SearXNG settings for the collector. Mount at /etc/searxng/settings.yml.
+use_default_settings: true
+
+general:
+  instance_name: "maker-map search"
+
+search:
+  # The worker calls /search?format=json; html stays on for manual debugging.
+  formats:
+    - html
+    - json
+
+server:
+  # Placeholder: replace with a random value, e.g. the output of `openssl rand -hex 32`.
+  secret_key: "change-me-maker-map-placeholder"
+  # Only the worker on the internal Compose network queries this instance.
+  limiter: false
+  public_instance: false
+  image_proxy: false

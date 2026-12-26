@@ -1,0 +1,148 @@
+import json
+
+import httpx
+import respx
+from conftest import (
+    LLM,
+    SCHEMA,
+    make_rig,
+    no_existing_entities,
+    search_results,
+    serve_clay_studio,
+)
+
+from maker_map_worker.config import Settings
+from maker_map_worker.llm import EXTRACTED_FIELDS, LlmExtractor, response_schema
+
+WEBSITE = {
+    "input_kind": "website",
+    "raw": "example.com",
+    "domain": "example.com",
+    "url": "https://example.com/",
+}
+
+
+def llm_fields(**overrides: object) -> dict[str, object]:
+    fields: dict[str, object] = {name: None for name in EXTRACTED_FIELDS}
+    fields.update(ships_to=[], categories=[], formats=[], size_options=[], city=None)
+    fields.update(overrides)
+    return fields
+
+
+def chat_reply(content: str) -> dict[str, object]:
+    return {"choices": [{"message": {"role": "assistant", "content": content}}]}
+
+
+async def test_llm_fields_fill_the_draft(
+    settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    rig = make_rig(settings, http, llm_model="local-model")
+    serve_clay_studio(web)
+    search_results(web, [])
+    no_existing_entities(web)
+    reply = llm_fields(
+        formats=["ready_made"],
+        price_tier="mid",
+        bio="Two potters in Jaipur.",
+        categories=["ceramics"],
+    )
+    chat = web.post(f"{LLM}/chat/completions").respond(
+        200, json=chat_reply(json.dumps(reply))
+    )
+
+    result = await rig.collector.quick_add(WEBSITE)
+
+    draft = result["draft"]
+    request = json.loads(chat.calls[0].request.content)
+    assert request["model"] == "local-model"
+    assert request["response_format"]["type"] == "json_schema"
+    assert draft["formats"] == ["ready_made"]
+    assert draft["price_tier"] == "mid"
+    assert draft["bio"] == "Two potters in Jaipur."
+    assert draft["categories"] == ["ceramics"]
+    assert draft["origin_country"] == "IN"
+    assert SCHEMA.errors(draft) == []
+
+
+async def test_non_json_llm_output_falls_back_to_structured_data(
+    settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    rig = make_rig(settings, http, llm_model="local-model")
+    serve_clay_studio(web)
+    search_results(web, [])
+    no_existing_entities(web)
+    web.post(f"{LLM}/chat/completions").respond(
+        200, json=chat_reply("Sure! Here is the data you asked for.")
+    )
+
+    result = await rig.collector.quick_add(WEBSITE)
+
+    assert result["draft"]["categories"] == ["ceramics", "stoneware"]
+    assert "price_tier" not in result["draft"]
+    assert any(
+        note.startswith(
+            "LLM extraction failed, used structured data only: LLM output is not JSON"
+        )
+        for note in result["notes"]
+    )
+    assert SCHEMA.errors(result["draft"]) == []
+
+
+async def test_llm_output_breaking_the_schema_falls_back(
+    settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    rig = make_rig(settings, http, llm_model="local-model")
+    serve_clay_studio(web)
+    search_results(web, [])
+    no_existing_entities(web)
+    reply = llm_fields(origin_country="India", shipping_scope="everywhere")
+    web.post(f"{LLM}/chat/completions").respond(200, json=chat_reply(json.dumps(reply)))
+
+    result = await rig.collector.quick_add(WEBSITE)
+
+    assert result["draft"]["origin_country"] == "IN"
+    assert result["draft"]["shipping_scope"] == "international"
+    assert any(
+        "LLM output does not match the schema" in note for note in result["notes"]
+    )
+
+
+async def test_unreachable_llm_falls_back(
+    settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    rig = make_rig(settings, http, llm_model="local-model")
+    serve_clay_studio(web)
+    search_results(web, [])
+    no_existing_entities(web)
+    web.post(f"{LLM}/chat/completions").mock(side_effect=httpx.ConnectError("refused"))
+
+    result = await rig.collector.quick_add(WEBSITE)
+
+    assert SCHEMA.errors(result["draft"]) == []
+    assert any("LLM request failed: ConnectError" in note for note in result["notes"])
+
+
+async def test_fenced_json_reply_is_accepted(http: httpx.AsyncClient) -> None:
+    extractor = LlmExtractor(LLM, "local-model", "", SCHEMA, http)
+    content = "```json\n" + json.dumps(llm_fields(name="Example Clay Studio")) + "\n```"
+
+    fields = extractor.parse(content)
+
+    assert fields["name"] == "Example Clay Studio"
+
+
+def test_response_schema_is_nullable_entity_subset() -> None:
+    schema = response_schema(SCHEMA)
+
+    assert schema["required"] == [*EXTRACTED_FIELDS, "city"]
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["origin_country"] == {
+        "anyOf": [{"type": "string", "pattern": "^[A-Z]{2}$"}, {"type": "null"}]
+    }
+    assert schema["properties"]["shipping_scope"]["anyOf"][0] == {
+        "enum": ["international", "domestic_only", "single_state"]
+    }
+    assert schema["properties"]["categories"] == {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1},
+    }
