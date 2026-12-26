@@ -1,0 +1,23 @@
+{
+  "id": "example-oak-workshop",
+  "entity_type": "maker",
+  "name": "Example Oak Workshop",
+  "handles": [
+    { "platform": "instagram", "username": "example.oak.workshop", "url": "https://www.instagram.com/example.oak.workshop/" }
+  ],
+  "origin_country": "SE",
+  "shipping_scope": "international",
+  "ships_to": [],
+  "categories": ["woodcraft", "furniture"],
+  "offering_summary": "Placeholder: solo woodworker making made-to-order oak chairs and tables, shipped crated worldwide.",
+  "formats": ["made_to_order"],
+  "price_tier": "premium",
+  "bio": "Placeholder bio for a schema example. Not a real business.",
+  "website": "https://example.com/oak-workshop",
+  "location": { "city": "Umeå", "lat": 63.83, "lng": 20.26 },
+  "sources": [
+    { "url": "https://example.com/oak-workshop/about", "retrieved_at": "2026-12-25T00:00:00Z", "method": "site_crawl" }
+  ],
+  "link_confidence": 0.9,
+  "flags": []
+}

@@ -1,0 +1,16 @@
+{
+  "id": "example-global-handmade-market",
+  "entity_type": "website_platform",
+  "name": "Example Global Handmade Market",
+  "origin_country": "US",
+  "shipping_scope": "international",
+  "categories": ["jewellery", "woodcraft", "textiles", "ceramics"],
+  "offering_summary": "Placeholder: marketplace where independent makers sell handmade goods to buyers worldwide.",
+  "formats": ["ready_made", "made_to_order"],
+  "price_tier": "mid",
+  "website": "https://example.org/market",
+  "sources": [
+    { "url": "https://example.org/market", "retrieved_at": "2026-12-25T00:00:00Z", "method": "quick_add" }
+  ],
+  "link_confidence": 1
+}

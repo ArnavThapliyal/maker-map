@@ -1,0 +1,34 @@
+.
+├── LICENSE
+├── README.md
+├── api
+│   └── README.md
+├── data
+│   ├── README.md
+│   └── schema
+│       ├── entity.schema.json
+│       └── examples
+│           ├── maker.json
+│           ├── platform-domestic.json
+│           └── platform-international.json
+├── docs
+│   ├── architecture.md
+│   ├── data-policy.md
+│   ├── features
+│   │   ├── 01-dashboard-and-search.md
+│   │   ├── 02-websites-view.md
+│   │   ├── 03-quick-add-and-collector.md
+│   │   ├── 04-flagging-and-verification.md
+│   │   ├── 05-map-view.md
+│   │   ├── 06-duty-estimator.md
+│   │   └── 07-entity-data-schema.md
+│   ├── references.md
+│   └── roadmap.md
+├── project-structure.txt
+├── var
+├── web
+│   └── README.md
+└── worker
+    └── README.md
+
+10 directories, 22 files

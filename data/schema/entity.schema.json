@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Entity",
+  "description": "A maker or a website/platform in the maker-map index. Indexes sellers, not products.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "entity_type", "name", "origin_country", "shipping_scope", "categories", "sources"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "entity_type": { "enum": ["maker", "website_platform"] },
+    "name": { "type": "string", "minLength": 1 },
+    "handles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["platform", "username"],
+        "properties": {
+          "platform": { "type": "string", "minLength": 1 },
+          "username": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "format": "uri" }
+        }
+      }
+    },
+    "origin_country": { "$ref": "#/$defs/country" },
+    "origin_region": { "type": "string" },
+    "shipping_scope": { "enum": ["international", "domestic_only", "single_state"] },
+    "ships_to": { "type": "array", "items": { "$ref": "#/$defs/country" }, "uniqueItems": true },
+    "categories": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
+    "offering_summary": { "type": "string" },
+    "formats": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Open vocabulary. Suggested: decants, retail_pack, partials, custom_rings, made_to_order, ready_made, kits."
+    },
+    "size_options": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "price_tier": { "enum": ["budget", "mid", "premium"] },
+    "bio": { "type": "string" },
+    "website": { "type": "string", "format": "uri" },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["city"],
+      "properties": {
+        "city": { "type": "string", "minLength": 1 },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lng": { "type": "number", "minimum": -180, "maximum": 180 }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "retrieved_at", "method"],
+        "properties": {
+          "url": { "type": "string", "format": "uri" },
+          "retrieved_at": { "type": "string", "format": "date-time" },
+          "method": { "enum": ["quick_add", "web_search", "site_crawl", "ig_export", "manual_fix"] }
+        }
+      }
+    },
+    "link_confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "flags": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "created_at", "status"],
+        "properties": {
+          "type": { "enum": ["wrong_link", "dead_url", "wrong_scope", "other"] },
+          "note": { "type": "string" },
+          "created_at": { "type": "string", "format": "date-time" },
+          "status": { "enum": ["open", "rechecking", "resolved", "dismissed"] }
+        }
+      }
+    }
+  },
+  "if": { "properties": { "shipping_scope": { "const": "single_state" } } },
+  "then": { "required": ["origin_region"] },
+  "$defs": {
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "ISO 3166-1 alpha-2" }
+  }
+}

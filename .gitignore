@@ -1,0 +1,24 @@
+# Node
+node_modules/
+dist/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Local config and data
+.env
+var/*
+!var/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

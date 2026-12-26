@@ -1,0 +1,25 @@
+{
+  "id": "example-decant-store",
+  "entity_type": "website_platform",
+  "name": "Example Decant Store",
+  "handles": [
+    { "platform": "instagram", "username": "example.decants", "url": "https://www.instagram.com/example.decants/" }
+  ],
+  "origin_country": "IN",
+  "shipping_scope": "domestic_only",
+  "ships_to": ["IN"],
+  "categories": ["perfume"],
+  "offering_summary": "Placeholder: decants and partials of designer and niche perfumes, shipped within India only.",
+  "formats": ["decants", "partials", "retail_pack"],
+  "size_options": ["5ml", "10ml", "20ml", "100ml"],
+  "price_tier": "budget",
+  "website": "https://example.net/decants",
+  "location": { "city": "Mumbai", "lat": 19.08, "lng": 72.88 },
+  "sources": [
+    { "url": "https://example.net/decants/shipping", "retrieved_at": "2026-12-25T00:00:00Z", "method": "site_crawl" }
+  ],
+  "link_confidence": 0.7,
+  "flags": [
+    { "type": "wrong_scope", "note": "Placeholder flag example.", "created_at": "2026-12-25T00:00:00Z", "status": "open" }
+  ]
+}
