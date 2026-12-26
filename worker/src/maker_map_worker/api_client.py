@@ -11,8 +11,8 @@ SourceMethod = Literal[
     "quick_add", "web_search", "site_crawl", "ig_export", "manual_fix"
 ]
 
-# Planned kinds (link_check, ig_export_import) stay queued until a worker supports them.
-SUPPORTED_KINDS = ("quick_add", "reverify")
+# Planned kinds (link_check) stay queued until a worker supports them.
+SUPPORTED_KINDS = ("quick_add", "reverify", "ig_export_import")
 
 
 class Evidence(TypedDict):
@@ -22,7 +22,7 @@ class Evidence(TypedDict):
 
 
 class JobResult(TypedDict):
-    resolved_kind: NotRequired[ResolvedKind]
+    resolved_kind: NotRequired[ResolvedKind | None]
     evidence: list[Evidence]
     notes: list[str]
     draft: NotRequired[JsonObject]
@@ -43,6 +43,13 @@ class JobLost(Exception):
 class DraftRejected(Exception):
     def __init__(self, detail: object) -> None:
         super().__init__(f"API rejected the draft: {detail}")
+        self.detail = detail
+
+
+class QuickAddRejected(Exception):
+    def __init__(self, reason: str, detail: object = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
         self.detail = detail
 
 
@@ -107,6 +114,17 @@ class ApiClient:
         body = response.json()
         return [item for item in body if isinstance(item, dict)]
 
+    async def quick_add(self, items: list[str]) -> list[JsonObject]:
+        response = await self._http.post(
+            f"{self._base}/quick-add", json={"items": items}
+        )
+        if response.status_code == httpx.codes.UNPROCESSABLE_ENTITY:
+            detail = _parse_detail(response)
+            raise QuickAddRejected(_format_rejection(detail, response.text), detail)
+        response.raise_for_status()
+        body = response.json()
+        return [item for item in body if isinstance(item, dict)]
+
     async def _job_call(self, job_id: int, action: str, body: JsonObject) -> None:
         response = await self._http.post(
             f"{self._base}/jobs/{job_id}/{action}", json=body
@@ -118,3 +136,25 @@ class ApiClient:
         if response.status_code in (httpx.codes.NOT_FOUND, httpx.codes.CONFLICT):
             raise JobLost(f"job {job_id}: {response.text}")
         response.raise_for_status()
+
+
+def _parse_detail(response: httpx.Response) -> object:
+    try:
+        body = response.json()
+    except ValueError:
+        return response.text
+    return body.get("detail", body) if isinstance(body, dict) else body
+
+
+def _format_rejection(detail: object, fallback: str) -> str:
+    if isinstance(detail, list):
+        messages = [
+            str(item.get("message") or item.get("msg") or item)
+            for item in detail
+            if isinstance(item, dict)
+        ]
+        if messages:
+            return "; ".join(messages)
+    if isinstance(detail, str) and detail:
+        return detail
+    return fallback or "HTTP 422"

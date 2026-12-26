@@ -91,6 +91,7 @@ class LlmExtractor:
         api_key: str,
         entity: EntitySchema,
         client: httpx.AsyncClient,
+        timeout: float = 120.0,
     ) -> None:
         self._url = f"{base_url.rstrip('/')}/chat/completions"
         self._model = model
@@ -98,6 +99,7 @@ class LlmExtractor:
         self._schema = response_schema(entity)
         self._validator = Draft202012Validator(self._schema)
         self._http = client
+        self._timeout = timeout
 
     async def extract(
         self, pages_text: str, hints: str, note: str | None = None
@@ -125,7 +127,7 @@ class LlmExtractor:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
         try:
             response = await self._http.post(
-                self._url, json=body, headers=headers, timeout=120
+                self._url, json=body, headers=headers, timeout=self._timeout
             )
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"]

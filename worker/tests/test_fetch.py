@@ -125,6 +125,7 @@ def test_profiles_come_from_links_and_same_as() -> None:
             "https://www.instagram.com/stories/example.studio/",
             ("instagram", "example.studio"),
         ),
+        ("https://www.instagram.com/stories/highlights/17890001/", None),
         ("https://www.youtube.com/channel/UC123", None),
         ("https://www.tiktok.com/video/123", None),
         ("https://www.etsy.com/shop/", None),

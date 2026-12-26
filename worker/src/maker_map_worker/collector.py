@@ -1,5 +1,6 @@
 """Run one job: resolve, extract, dedupe, score, geocode, then assemble a schema-valid draft."""
 
+import asyncio
 import logging
 
 from .api_client import ApiClient, Evidence, Job, JobResult, JsonObject
@@ -16,6 +17,7 @@ from .draft import (
 from .extract import PageData
 from .fetch import host_of
 from .geocode import Geocoder
+from .ig_import import parse_ig_export, queue_handles
 from .llm import EXTRACTED_FIELDS, LlmError, LlmExtractor
 from .resolve import BadInput, Handle, Resolution, Resolver, profile_url, same_handle
 from .schema import EntitySchema
@@ -52,7 +54,18 @@ class Collector:
             return await self.quick_add(job.payload)
         if job.kind == "reverify":
             return await self.reverify(job.payload)
+        if job.kind == "ig_export_import":
+            return await self.ig_export_import(job.payload)
         raise BadInput(f"unsupported job kind {job.kind!r}")
+
+    async def ig_export_import(self, payload: JsonObject) -> JobResult:
+        content = payload.get("content")
+        filename = payload.get("filename")
+        if not isinstance(content, str):
+            raise BadInput("ig_export_import payload is missing 'content'")
+        filename_str = filename if isinstance(filename, str) else ""
+        parsed = await asyncio.to_thread(parse_ig_export, content, filename_str)
+        return await queue_handles(self._api, parsed)
 
     async def quick_add(self, payload: JsonObject) -> JobResult:
         resolution = await self._resolver.quick_add(payload)

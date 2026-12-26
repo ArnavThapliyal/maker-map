@@ -1,0 +1,77 @@
+{
+  "saved_saved_media": [
+    {
+      "title": "example.studio",
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/p/C123456/",
+          "timestamp": 1700000000
+        }
+      }
+    },
+    {
+      "title": "Example.Studio",
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/reel/R789012/",
+          "timestamp": 1700000001
+        }
+      }
+    },
+    {
+      "title": "",
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/second.maker/",
+          "timestamp": 1700000002
+        }
+      }
+    },
+    {
+      "title": "",
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/p/C999999/",
+          "timestamp": 1700000003
+        }
+      }
+    },
+    {
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/reel/R111111/",
+          "timestamp": 1700000004
+        }
+      }
+    },
+    {
+      "title": "",
+      "string_map_data": {
+        "Saved on": {
+          "href": "https://www.instagram.com/stories/highlights/17890001/",
+          "timestamp": 1700000005
+        }
+      }
+    }
+  ],
+  "saved_saved_collections": [
+    {
+      "title": "Collection",
+      "string_map_data": {
+        "Name": {
+          "value": "Handmade Makers",
+          "timestamp": 1700000006
+        }
+      }
+    },
+    {
+      "title": "third_atelier",
+      "string_map_data": {
+        "Name": {
+          "href": "https://www.instagram.com/p/C555555/",
+          "timestamp": 1700000007
+        }
+      }
+    }
+  ]
+}

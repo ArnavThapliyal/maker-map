@@ -17,6 +17,7 @@ class Settings:
     llm_base_url: str = "http://host.docker.internal:1234/v1"
     llm_api_key: str = ""
     llm_model: str = ""
+    llm_timeout: float = 120.0
     nominatim_url: str = "https://nominatim.openstreetmap.org"
     worker_id: str = "worker"
     schema_path: Path = REPO_ROOT / "data" / "schema" / "entity.schema.json"
@@ -48,6 +49,9 @@ def from_env() -> Settings:
         llm_base_url=env.get("LLM_BASE_URL", default.llm_base_url),
         llm_api_key=env.get("LLM_API_KEY", ""),
         llm_model=env.get("LLM_MODEL", ""),
+        llm_timeout=float(env["LLM_TIMEOUT"])
+        if env.get("LLM_TIMEOUT", "").strip()
+        else default.llm_timeout,
         nominatim_url=env.get("NOMINATIM_URL", default.nominatim_url),
         worker_id=env.get("WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}",
         schema_path=Path(env.get("MAKER_MAP_SCHEMA", str(default.schema_path))),

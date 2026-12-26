@@ -33,7 +33,7 @@ NAME_PREFIXES = {
     "youtube": {"c", "user"},
 }
 NOT_A_SELLER = {
-    "instagram": {"p", "reel", "reels", "tv", "explore", "accounts"},
+    "instagram": {"p", "reel", "reels", "tv", "explore", "accounts", "highlights"},
     "tiktok": {"t", "tag", "discover", "video"},
     "etsy": {"listing", "market", "search", "c"},
     "facebook": {"profile.php", "groups", "events", "watch", "marketplace", "share"},

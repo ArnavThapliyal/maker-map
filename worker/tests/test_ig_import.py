@@ -1,0 +1,274 @@
+import json
+
+import httpx
+import pytest
+import respx
+from conftest import API, WORKER, Rig, fixture_html
+
+from maker_map_worker.api_client import Job
+from maker_map_worker.config import Settings
+from maker_map_worker.loop import Worker
+
+
+def _worker(rig: Rig, settings: Settings) -> Worker:
+    return Worker(
+        rig.api,
+        rig.collector.run,
+        settings.heartbeat_seconds,
+        settings.idle_min_seconds,
+        settings.idle_max_seconds,
+    )
+
+
+def _body(route: respx.Route, index: int = -1) -> dict[str, object]:
+    return json.loads(route.calls[index].request.content)
+
+
+async def test_worker_claims_and_completes_json_ig_export(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    claim = web.post(f"{API}/jobs/claim").respond(
+        200,
+        json={
+            "id": 11,
+            "kind": "ig_export_import",
+            "payload": {
+                "filename": "saved_posts.json",
+                "content": fixture_html("ig_saved.json"),
+            },
+            "status": "running",
+            "attempts": 1,
+        },
+    )
+    web.post(f"{API}/jobs/11/heartbeat").respond(200, json={})
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/11/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    handled = await _worker(rig, settings).run_once()
+
+    assert handled is True
+    assert _body(claim) == {
+        "worker_id": WORKER,
+        "kinds": ["quick_add", "reverify", "ig_export_import"],
+    }
+    assert _body(quick_add) == {
+        "items": ["@example.studio", "@second.maker", "@third_atelier"]
+    }
+    sent = _body(complete)
+    assert sent["result"] == {
+        "resolved_kind": None,
+        "evidence": [],
+        "notes": [
+            "queued 3 handles",
+            "skipped 3 links that are not profiles",
+            "skipped 1 duplicates",
+        ],
+    }
+
+
+async def test_worker_completes_html_ig_export(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    web.post(f"{API}/jobs/claim").respond(
+        200,
+        json={
+            "id": 12,
+            "kind": "ig_export_import",
+            "payload": {
+                "filename": "saved_posts.html",
+                "content": fixture_html("ig_saved.html"),
+            },
+            "status": "running",
+            "attempts": 1,
+        },
+    )
+    web.post(f"{API}/jobs/12/heartbeat").respond(200, json={})
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/12/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    handled = await _worker(rig, settings).run_once()
+
+    assert handled is True
+    assert _body(quick_add) == {"items": ["@example.studio", "@fourth.pottery"]}
+    assert _body(complete)["result"] == {
+        "resolved_kind": None,
+        "evidence": [],
+        "notes": [
+            "queued 2 handles",
+            "skipped 4 links that are not profiles",
+            "skipped 1 duplicates",
+        ],
+    }
+
+
+async def test_ig_export_batches_by_at_most_100(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    entries = [
+        {
+            "title": f"maker_{i}",
+            "string_map_data": {
+                "Saved on": {"href": f"https://www.instagram.com/p/P{i}/"}
+            },
+        }
+        for i in range(205)
+    ]
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/13/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    await _worker(rig, settings).handle(
+        Job(
+            13,
+            "ig_export_import",
+            {
+                "filename": "saved_posts.json",
+                "content": json.dumps({"saved_saved_media": entries}),
+            },
+            1,
+        )
+    )
+
+    assert [len(_body(quick_add, i)["items"]) for i in range(3)] == [100, 100, 5]
+    assert _body(complete)["result"]["notes"] == [
+        "queued 205 handles",
+        "skipped 0 links that are not profiles",
+        "skipped 0 duplicates",
+    ]
+
+
+async def test_ig_export_422_retries_line_by_line_and_skips_rejected(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    payload = {
+        "filename": "saved_posts.json",
+        "content": json.dumps(
+            {
+                "saved_saved_media": [
+                    {
+                        "title": "good.one",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/1/"}
+                        },
+                    },
+                    {
+                        "title": "bad user",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/2/"}
+                        },
+                    },
+                    {
+                        "title": "good.two",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/3/"}
+                        },
+                    },
+                ]
+            }
+        ),
+    }
+
+    def quick_add_handler(request: httpx.Request) -> httpx.Response:
+        items = json.loads(request.content)["items"]
+        if "@bad user" in items:
+            return httpx.Response(
+                422,
+                json={
+                    "detail": [
+                        {
+                            "path": "$.items[0]",
+                            "message": "'@bad user' is not a handle, social URL or website",
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(201, json=[])
+
+    quick_add = web.post(f"{API}/quick-add").mock(side_effect=quick_add_handler)
+    complete = web.post(f"{API}/jobs/14/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    await _worker(rig, settings).handle(Job(14, "ig_export_import", payload, 1))
+
+    assert [json.loads(c.request.content)["items"] for c in quick_add.calls] == [
+        ["@good.one", "@bad user", "@good.two"],
+        ["@good.one"],
+        ["@bad user"],
+        ["@good.two"],
+    ]
+    assert _body(complete)["result"]["notes"] == [
+        "queued 2 handles",
+        "skipped 0 links that are not profiles",
+        "skipped 0 duplicates",
+        "rejected @bad user: '@bad user' is not a handle, social URL or website",
+    ]
+
+
+async def test_ig_export_without_valid_handles_skips_quick_add(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/15/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    await _worker(rig, settings).handle(
+        Job(
+            15,
+            "ig_export_import",
+            {
+                "filename": "saved_posts.json",
+                "content": json.dumps(
+                    {
+                        "saved_saved_media": [
+                            {
+                                "title": "",
+                                "string_map_data": {
+                                    "Saved on": {
+                                        "href": "https://www.instagram.com/p/C1/"
+                                    }
+                                },
+                            }
+                        ]
+                    }
+                ),
+            },
+            1,
+        )
+    )
+
+    assert quick_add.called is False
+    assert _body(complete)["result"]["notes"] == [
+        "queued 0 handles",
+        "skipped 1 links that are not profiles",
+        "skipped 0 duplicates",
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"filename": "saved_posts.json", "content": "{not json"},
+        {"filename": "saved_posts.json", "content": '{"wrong": []}'},
+        {"filename": "saved_posts.html", "content": "plain text without html tags"},
+        {"filename": "saved_posts.json", "content": "   "},
+        {"filename": "saved_posts.json"},
+    ],
+)
+async def test_unparseable_ig_export_fails_permanently(
+    rig: Rig, settings: Settings, web: respx.MockRouter, payload: dict[str, object]
+) -> None:
+    fail = web.post(f"{API}/jobs/16/fail").respond(200, json={})
+
+    await _worker(rig, settings).handle(Job(16, "ig_export_import", payload, 1))
+
+    sent = _body(fail)
+    assert sent["worker_id"] == WORKER
+    assert sent["retryable"] is False
+    assert str(sent["error"]).startswith("bad input:")

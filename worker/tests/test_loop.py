@@ -56,7 +56,10 @@ async def test_claim_204_means_idle(
     handled = await make_worker(rig, settings).run_once()
 
     assert handled is False
-    assert body(claim) == {"worker_id": WORKER, "kinds": ["quick_add", "reverify"]}
+    assert body(claim) == {
+        "worker_id": WORKER,
+        "kinds": ["quick_add", "reverify", "ig_export_import"],
+    }
 
 
 async def test_idle_loop_backs_off_and_stops_on_request(

@@ -48,6 +48,7 @@ async def build_worker(settings: config.Settings) -> AsyncIterator[Worker]:
                 settings.llm_api_key,
                 schema,
                 api_http,
+                timeout=settings.llm_timeout,
             )
         collector = Collector(
             api, resolver, schema, Geocoder(settings.nominatim_url, web_http), llm
