@@ -6,6 +6,14 @@ services:
     volumes:
       - ./var:/app/var
       - ./data:/app/data:ro
+    environment:
+      # Natural-language search; an empty LLM_MODEL means the rule-based parser runs instead.
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:1234/v1}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-20}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       # The slim Python image has no curl; the standard library is enough.
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
