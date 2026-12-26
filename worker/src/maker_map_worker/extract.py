@@ -59,19 +59,6 @@ NON_PROFILE_SEGMENTS = {
 }
 USERNAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 CRAWL_HINTS = ("about", "shipping", "delivery", "faq", "contact", "policy", "story")
-ORG_TYPES = {
-    "Organization",
-    "LocalBusiness",
-    "Store",
-    "OnlineStore",
-    "OnlineBusiness",
-    "Brand",
-    "ClothingStore",
-    "JewelryStore",
-    "HomeGoodsStore",
-    "Corporation",
-    "Person",
-}
 STORE_TYPES = {
     "Store",
     "OnlineStore",
@@ -79,6 +66,13 @@ STORE_TYPES = {
     "ClothingStore",
     "JewelryStore",
     "HomeGoodsStore",
+}
+ORG_TYPES = STORE_TYPES | {
+    "Organization",
+    "LocalBusiness",
+    "Brand",
+    "Corporation",
+    "Person",
 }
 MAX_TEXT_CHARS = 6000
 
@@ -203,11 +197,7 @@ def is_link_in_bio(url: str) -> bool:
 
 
 def is_social_or_bio(url: str) -> bool:
-    return (
-        social_profile(url) is not None
-        or host_of(url).removeprefix("m.") in SOCIAL_HOSTS
-        or is_link_in_bio(url)
-    )
+    return host_of(url).removeprefix("m.") in SOCIAL_HOSTS or is_link_in_bio(url)
 
 
 def profiles(data: PageData) -> set[tuple[str, str]]:

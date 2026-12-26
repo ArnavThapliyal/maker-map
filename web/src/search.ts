@@ -39,26 +39,18 @@ export function useEntitySearch(filters: EntityFilters) {
   return useQuery({ queryKey: ['entities', filters], queryFn: () => api.listEntities(filters) })
 }
 
+/** A copy of `prev` with `key` set to `value`, or removed when `value` is null. */
+export function withParam(prev: URLSearchParams, key: string, value: string | null): URLSearchParams {
+  const next = new URLSearchParams(prev)
+  if (value === null) next.delete(key)
+  else next.set(key, value)
+  return next
+}
+
 /** Opens and closes the entity drawer through the `entity` URL key, so it works on every page. */
 export function useDrawer() {
   const [params, setParams] = useSearchParams()
-  const open = useCallback(
-    (id: string) =>
-      setParams((prev) => {
-        const next = new URLSearchParams(prev)
-        next.set('entity', id)
-        return next
-      }),
-    [setParams],
-  )
-  const close = useCallback(
-    () =>
-      setParams((prev) => {
-        const next = new URLSearchParams(prev)
-        next.delete('entity')
-        return next
-      }),
-    [setParams],
-  )
+  const open = useCallback((id: string) => setParams((prev) => withParam(prev, 'entity', id)), [setParams])
+  const close = useCallback(() => setParams((prev) => withParam(prev, 'entity', null)), [setParams])
   return { entityId: params.get('entity'), open, close }
 }

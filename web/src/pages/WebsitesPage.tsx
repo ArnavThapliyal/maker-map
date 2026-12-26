@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import type { Entity } from '../api/types'
 import { EntityResults } from '../components/EntityCard'
 import { SearchControls } from '../components/SearchControls'
-import { filtersFromParams, useEntitySearch } from '../search'
+import { filtersFromParams, useEntitySearch, withParam } from '../search'
 
 type Tab = 'international' | 'domestic'
 
@@ -31,12 +31,7 @@ export function WebsitesPage() {
   const filters = { ...filtersFromParams(params), entity_type: 'website_platform', shipping_scope: tab } as const
   const { data, isPending, error } = useEntitySearch(filters)
 
-  const select = (next: Tab) =>
-    setParams((prev) => {
-      const updated = new URLSearchParams(prev)
-      updated.set('tab', next)
-      return updated
-    })
+  const select = (next: Tab) => setParams((prev) => withParam(prev, 'tab', next))
 
   return (
     <section aria-labelledby="websites-title">

@@ -334,8 +334,7 @@ def _required(payload: JsonObject, key: str) -> str:
 def _primary(handles: set[Handle]) -> Handle | None:
     if not handles:
         return None
-    ordered = sorted(handles, key=lambda h: (h[0] != "instagram", h[0], h[1].lower()))
-    return ordered[0]
+    return min(handles, key=lambda h: (h[0] != "instagram", h[0], h[1].lower()))
 
 
 def _bio_belongs_to(bio: PageData, handle: Handle) -> bool:

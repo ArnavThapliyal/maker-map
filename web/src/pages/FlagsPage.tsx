@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { FLAG_STATUSES, type FlagRow, type FlagStatus } from '../api/types'
 import { PendingDrafts } from '../components/DraftReview'
 import { formatDate, label } from '../format'
-import { useDrawer } from '../search'
+import { useDrawer, withParam } from '../search'
 
 // Dismissing and reopening are the manual actions; resolving happens by approving a draft.
 function nextStatus(status: FlagStatus): { to: FlagStatus; text: string } {
@@ -27,13 +27,7 @@ export function FlagsPage() {
     ([, items]) => items.length > 0,
   )
 
-  const setStatus = (value: string) =>
-    setParams((prev) => {
-      const next = new URLSearchParams(prev)
-      if (value) next.set('status', value)
-      else next.delete('status')
-      return next
-    })
+  const setStatus = (value: string) => setParams((prev) => withParam(prev, 'status', value || null))
 
   const row = (flag: FlagRow) => {
     const action = nextStatus(flag.status)

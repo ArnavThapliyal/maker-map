@@ -1,5 +1,6 @@
 import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
+import { label } from '../format'
 import { ENTITY_TYPES, FILTER_KEYS, PRICE_TIERS, SCOPES, type FilterKey } from '../search'
 
 interface Props {
@@ -79,7 +80,7 @@ export function SearchControls({ hidden = [] }: Props) {
                   <option value="">Any</option>
                   {options.map((option) => (
                     <option key={option} value={option}>
-                      {option.replaceAll('_', ' ')}
+                      {label(option)}
                     </option>
                   ))}
                 </select>

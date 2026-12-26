@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { ApiError, api } from '../api/client'
+import { ApiError, api, isRecord } from '../api/client'
 import type { Job, JsonValue } from '../api/types'
 import { PendingDrafts } from '../components/DraftReview'
 
 const POLL_MS = 2000
 
 function field(value: JsonValue, key: string): string | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  if (!isRecord(value)) return undefined
   const found = value[key]
   return typeof found === 'string' ? found : undefined
 }

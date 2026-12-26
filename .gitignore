@@ -23,6 +23,10 @@ var/*
 .vscode/
 .idea/
 
+# coverage.py data from `pytest --cov`
+.coverage
+.coverage.*
+
 # cmux-swarm working files (worker reports, plans) and agent git worktrees
 .swarm/
 .claude/worktrees/

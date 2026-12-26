@@ -15,7 +15,7 @@ from .draft import (
 from .extract import PageData
 from .fetch import host_of
 from .geocode import Geocoder
-from .llm import LlmError, LlmExtractor
+from .llm import EXTRACTED_FIELDS, LlmError, LlmExtractor
 from .resolve import BadInput, Handle, Resolution, Resolver, profile_url, same_handle
 from .schema import EntitySchema
 from .score import link_confidence
@@ -23,20 +23,7 @@ from .score import link_confidence
 log = logging.getLogger(__name__)
 
 # Fields copied from extraction into the record; everything else is set by the pipeline.
-RECORD_FIELDS = (
-    "entity_type",
-    "name",
-    "origin_country",
-    "origin_region",
-    "shipping_scope",
-    "ships_to",
-    "categories",
-    "offering_summary",
-    "formats",
-    "size_options",
-    "price_tier",
-    "bio",
-)
+RECORD_FIELDS = EXTRACTED_FIELDS
 SCOPE_FIELDS = ("shipping_scope", "ships_to")
 
 
@@ -183,9 +170,8 @@ class Collector:
         record = dict(base)
         new_handles = _handles_for_draft(resolution, kept, keep_input=False)
         record["handles"] = [_handle_entry(h) for h in new_handles]
-        primary = new_handles[0] if new_handles else None
-        if primary is not None:
-            record["link_confidence"] = _confidence(resolution, primary)
+        if new_handles:
+            record["link_confidence"] = _confidence(resolution, new_handles[0])
         else:
             record.pop("link_confidence", None)
         record["sources"] = _merge_sources(base, resolution.evidence)
@@ -229,9 +215,8 @@ class Collector:
                 handles = entity_handles(base)
                 new_handles = _handles_for_draft(resolution, handles, keep_input=False)
                 record["handles"] = [_handle_entry(h) for h in new_handles]
-                primary = new_handles[0] if new_handles else None
-                if primary is not None:
-                    record["link_confidence"] = _confidence(resolution, primary)
+                if new_handles:
+                    record["link_confidence"] = _confidence(resolution, new_handles[0])
                 await self._set_location(record, fields)
             record["sources"] = _merge_sources(base, resolution.evidence)
             records.append(record)
@@ -277,9 +262,8 @@ class Collector:
             record["handles"] = [_handle_entry(h) for h in handles]
         if website:
             record["website"] = website
-        primary = handles[0] if handles else None
-        if primary is not None:
-            record["link_confidence"] = _confidence(resolution, primary)
+        if handles:
+            record["link_confidence"] = _confidence(resolution, handles[0])
         await self._set_location(record, fields)
         record["sources"] = [_source(item) for item in resolution.evidence]
         return record
