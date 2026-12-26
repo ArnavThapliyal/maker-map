@@ -1,6 +1,6 @@
 # 04 Flagging and verification
 
-Stage: 3.
+Stage: flag API in 1, flag queue UI in 2, re-verification jobs in 3.
 
 ## Goal
 

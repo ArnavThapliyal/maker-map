@@ -1,6 +1,6 @@
 # 03 Quick-Add and collector
 
-Stage: 2. Instagram export import in 4.
+Stage: queue API in 1, inbox UI in 2, collector and Instagram export import in 3.
 
 ## Goal
 
@@ -36,7 +36,7 @@ Politeness: obey each site's robots rules, rate-limit each domain, use a generic
 Instagram blocks most logged-out access, and its terms forbid automated collection. Headless scraping of profiles breaks often and risks account and IP bans. So the collector:
 - does **not** log in to Instagram or fetch instagram.com profile pages;
 - resolves handles through the open web: search engine results, link-in-bio pages, and the seller's own site linking to the handle;
-- in Stage 4, imports your own Instagram "Saved" list from Meta's *Download your information* export (JSON). Each saved account becomes a Quick-Add item.
+- in Stage 3, imports your own Instagram "Saved" list from Meta's *Download your information* export (JSON). Each saved account becomes a Quick-Add item.
 
 When nothing links to a handle on the open web, the record keeps the handle with low `link_confidence`, and the inbox says what could not be resolved.
 
@@ -48,7 +48,7 @@ All entity fields; `sources[].method` is `quick_add`, `web_search` or `site_craw
 
 - `POST /quick-add` with `{items: string[]}` returns the jobs
 - `GET /jobs?kind=quick_add`
-- `POST /import/instagram-saved` (Stage 4)
+- `POST /import/instagram-saved` (Stage 3)
 
 ## References
 

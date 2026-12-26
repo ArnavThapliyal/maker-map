@@ -1,6 +1,6 @@
 # 02 Websites view
 
-Stage: 3.
+Stage: 2.
 
 ## Goal
 

@@ -1,6 +1,6 @@
 # 05 Map view
 
-Stage: 4.
+Stage: 2.
 
 ## Goal
 

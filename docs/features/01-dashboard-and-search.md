@@ -1,6 +1,6 @@
 # 01 Dashboard and search
 
-Stage: keyword search and filters in 1, natural-language search in 3.
+Stage: keyword search API in 1, dashboard in 2, natural-language search in 4.
 
 ## Goal
 

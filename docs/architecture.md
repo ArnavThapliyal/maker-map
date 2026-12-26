@@ -57,7 +57,7 @@ Job kinds:
 - `quick_add`: resolve a pasted handle or URL into an entity (feature 03).
 - `reverify`: re-run the collector steps related to a flag (feature 04).
 - `link_check`: periodic dead-URL check.
-- `ig_export_import`: process an Instagram "Saved" export (Stage 4).
+- `ig_export_import`: process an Instagram "Saved" export (Stage 3).
 
 The worker claims a job with a single `UPDATE ... WHERE status='queued' ... RETURNING` statement, so two workers can't take the same job.
 

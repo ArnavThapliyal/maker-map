@@ -1,21 +1,17 @@
 # Roadmap
 
-Development happens in five stages. Each stage ends with something you can run and check.
+Development happens in six stages (0–5). Each stage ends with something you can run and check.
 
 | Stage | Scope | Exit criteria |
 |---|---|---|
 | 0 | README, licence, roadmap, architecture, references, data policy, entity schema, feature plans, skeleton folders | Docs complete; the schema validates the example records |
-| 1 | Docker Compose stack, SQLite schema with FTS5, FastAPI CRUD and keyword search, dashboard with filters (category, shipping scope, origin country, price tier, formats), entity detail card | `docker compose up`, then a search returns results from fixture records |
-| 2 | Quick-Add inbox and collector worker: paste an IG handle or URL → web search → resolve linked site and socials → LLM extraction → record with sources and `link_confidence` | Pasting a handle or URL produces a sourced record with no manual tagging |
-| 3 | Natural-language search (BYO LLM turns the query into filters plus search terms, then results are ranked), Websites view (International vs single-country/state), in-app flagging and re-verification queue | The example queries in the README return the expected entities; a flag triggers a re-check job |
-| 4 | Map view (MapLibre, city level), optional import-duty estimator, Instagram "Saved" export import, demo video in README; vector search if FTS5 falls short | Map and estimator work end to end; video linked from the README |
+| 1 | Core data and local API: SQLite storage with FTS5, schema validation on ingest, CRUD for makers and platforms, Quick-Add queue and flag endpoints | The three example records load cleanly; the API serves filtered lists and accepts flag writes |
+| 2 | Dashboard and views in `web/`: search and discovery dashboard, Websites view (International vs single-country / single-state), entity detail drawer, Quick-Add inbox, flag queue, secondary MapLibre view | The local flow works end to end without editing the database by hand; flagging updates a record's status |
+| 3 | Collector and enrichment in `worker/`: Dockerised worker with SearXNG, Crawl4AI/Playwright and BYO LLM extraction; de-duplication and confidence scoring; optional Instagram "Saved" export import | Pasting a handle or URL creates a draft record for review, with source URLs and `retrieved_at` |
+| 4 | BYO-LLM ranking and duty estimator: natural-language query to filters and ranking (local LM Studio or an API key); clearly labelled rough duty, VAT and courier estimate | NL queries (e.g. India decants vs international woodcraft) rank the expected entities first; the duty view shows each step with its assumptions and data dates |
+| 5 | Polish, verification and demo: Compose health checks, schema and API smoke tests, link and flag clean-up pass, short dashboard walkthrough video | A fresh clone boots from the docs, passes validation and matches the demo video |
 
-## Stage 0 checklist
+## Status
 
-- [x] README and AGPL-3.0 licence
-- [x] Architecture and Compose service layout
-- [x] Open-source references per feature
-- [x] Data policy
-- [x] Entity schema with examples
-- [x] Feature plans 01–07
-- [x] Skeleton folders `api/`, `web/`, `worker/`, `var/`
+- Stage 0: done.
+- Stage 1: in progress.

@@ -50,7 +50,7 @@ The plan is for any OpenAI-compatible endpoint to work: OpenAI, OpenRouter, or a
 
 ## Demo
 
-A short demo video of the dashboard will be linked here once Stage 3 is done.
+A short demo video of the dashboard will be linked here in Stage 5.
 
 ## Data and privacy
 
