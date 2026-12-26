@@ -22,3 +22,6 @@ var/*
 .DS_Store
 .vscode/
 .idea/
+
+# cmux-swarm working files (worker reports, plans)
+.swarm/
