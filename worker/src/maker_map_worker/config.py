@@ -1,3 +1,4 @@
+import math
 import os
 import socket
 from dataclasses import dataclass
@@ -36,8 +37,27 @@ class Settings:
         return bool(self.llm_model)
 
 
+class ConfigError(ValueError):
+    """Invalid environment configuration."""
+
+
 def _flag(value: str) -> bool:
     return value.strip().lower() not in ("", "0", "false", "no", "off")
+
+
+def _positive_float(raw: str, name: str, default: float) -> float:
+    text = raw.strip()
+    if not text:
+        return default
+    try:
+        value = float(text)
+    except ValueError as exc:
+        raise ConfigError(
+            f"{name} must be a positive number of seconds, got {raw!r}"
+        ) from exc
+    if not math.isfinite(value) or value <= 0:
+        raise ConfigError(f"{name} must be a positive number of seconds, got {raw!r}")
+    return value
 
 
 def from_env() -> Settings:
@@ -49,9 +69,9 @@ def from_env() -> Settings:
         llm_base_url=env.get("LLM_BASE_URL", default.llm_base_url),
         llm_api_key=env.get("LLM_API_KEY", ""),
         llm_model=env.get("LLM_MODEL", ""),
-        llm_timeout=float(env["LLM_TIMEOUT"])
-        if env.get("LLM_TIMEOUT", "").strip()
-        else default.llm_timeout,
+        llm_timeout=_positive_float(
+            env.get("LLM_TIMEOUT", ""), "LLM_TIMEOUT", default.llm_timeout
+        ),
         nominatim_url=env.get("NOMINATIM_URL", default.nominatim_url),
         worker_id=env.get("WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}",
         schema_path=Path(env.get("MAKER_MAP_SCHEMA", str(default.schema_path))),

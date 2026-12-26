@@ -105,6 +105,45 @@ async def test_worker_completes_html_ig_export(
     }
 
 
+async def test_worker_completes_real_html_ig_export(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    web.post(f"{API}/jobs/claim").respond(
+        200,
+        json={
+            "id": 17,
+            "kind": "ig_export_import",
+            "payload": {
+                "filename": "saved_posts.html",
+                "content": fixture_html("ig_saved_real.html"),
+            },
+            "status": "running",
+            "attempts": 1,
+        },
+    )
+    web.post(f"{API}/jobs/17/heartbeat").respond(200, json={})
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/17/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    handled = await _worker(rig, settings).run_once()
+
+    assert handled is True
+    assert _body(quick_add) == {
+        "items": ["@example.studio", "@reel.maker", "@direct.profile"]
+    }
+    assert _body(complete)["result"] == {
+        "resolved_kind": None,
+        "evidence": [],
+        "notes": [
+            "queued 3 handles",
+            "skipped 2 links that are not profiles",
+            "skipped 1 duplicates",
+        ],
+    }
+
+
 async def test_ig_export_batches_by_at_most_100(
     rig: Rig, settings: Settings, web: respx.MockRouter
 ) -> None:
@@ -157,7 +196,7 @@ async def test_ig_export_422_retries_line_by_line_and_skips_rejected(
                         },
                     },
                     {
-                        "title": "bad user",
+                        "title": "rejected.by.api",
                         "string_map_data": {
                             "Saved on": {"href": "https://www.instagram.com/p/2/"}
                         },
@@ -175,14 +214,14 @@ async def test_ig_export_422_retries_line_by_line_and_skips_rejected(
 
     def quick_add_handler(request: httpx.Request) -> httpx.Response:
         items = json.loads(request.content)["items"]
-        if "@bad user" in items:
+        if "@rejected.by.api" in items:
             return httpx.Response(
                 422,
                 json={
                     "detail": [
                         {
                             "path": "$.items[0]",
-                            "message": "'@bad user' is not a handle, social URL or website",
+                            "message": "rejected by api",
                         }
                     ]
                 },
@@ -197,17 +236,192 @@ async def test_ig_export_422_retries_line_by_line_and_skips_rejected(
     await _worker(rig, settings).handle(Job(14, "ig_export_import", payload, 1))
 
     assert [json.loads(c.request.content)["items"] for c in quick_add.calls] == [
-        ["@good.one", "@bad user", "@good.two"],
+        ["@good.one", "@rejected.by.api", "@good.two"],
         ["@good.one"],
-        ["@bad user"],
+        ["@rejected.by.api"],
         ["@good.two"],
     ]
     assert _body(complete)["result"]["notes"] == [
         "queued 2 handles",
         "skipped 0 links that are not profiles",
         "skipped 0 duplicates",
-        "rejected @bad user: '@bad user' is not a handle, social URL or website",
+        "rejected @rejected.by.api: rejected by api",
     ]
+
+
+async def test_ig_export_skips_invalid_owner_usernames(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    payload = {
+        "filename": "saved_posts.json",
+        "content": json.dumps(
+            {
+                "saved_saved_media": [
+                    {
+                        "title": "valid.maker",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/1/"}
+                        },
+                    },
+                    {
+                        "title": "not a username",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/2/"}
+                        },
+                    },
+                    {
+                        "title": "too-has-hyphen",
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/3/"}
+                        },
+                    },
+                    {
+                        "title": "a" * 31,
+                        "string_map_data": {
+                            "Saved on": {"href": "https://www.instagram.com/p/4/"}
+                        },
+                    },
+                ]
+            }
+        ),
+    }
+    quick_add = web.post(f"{API}/quick-add").respond(201, json=[])
+    complete = web.post(f"{API}/jobs/18/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    await _worker(rig, settings).handle(Job(18, "ig_export_import", payload, 1))
+
+    assert _body(quick_add) == {"items": ["@valid.maker"]}
+    assert _body(complete)["result"]["notes"] == [
+        "queued 1 handles",
+        "skipped 3 links that are not profiles",
+        "skipped 0 duplicates",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected_error"),
+    [
+        (httpx.Response(503, text="unavailable"), "HTTPStatusError"),
+        (httpx.ConnectError("connection reset"), "ConnectError"),
+    ],
+)
+async def test_ig_export_stops_early_on_batch_2_of_3_failure(
+    rig: Rig,
+    settings: Settings,
+    web: respx.MockRouter,
+    failure: httpx.Response | Exception,
+    expected_error: str,
+) -> None:
+    entries = [
+        {
+            "title": f"maker_{i}",
+            "string_map_data": {
+                "Saved on": {"href": f"https://www.instagram.com/p/P{i}/"}
+            },
+        }
+        for i in range(250)
+    ]
+    calls = 0
+
+    def quick_add_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return httpx.Response(201, json=[])
+
+    quick_add = web.post(f"{API}/quick-add").mock(side_effect=quick_add_handler)
+    complete = web.post(f"{API}/jobs/19/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+    fail = web.post(f"{API}/jobs/19/fail").respond(200, json={})
+
+    await _worker(rig, settings).handle(
+        Job(
+            19,
+            "ig_export_import",
+            {
+                "filename": "saved_posts.json",
+                "content": json.dumps({"saved_saved_media": entries}),
+            },
+            1,
+        )
+    )
+
+    assert quick_add.call_count == 2
+    assert fail.called is False
+    notes = _body(complete)["result"]["notes"]
+    assert notes[:3] == [
+        "queued 100 handles",
+        "skipped 0 links that are not profiles",
+        "skipped 0 duplicates",
+    ]
+    assert notes[3].startswith(f"stopped early: {expected_error}:")
+    assert notes[3].endswith("; 150 handles not queued")
+
+
+async def test_ig_export_note_order_rejected_before_stopped_early(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    entries = [
+        {
+            "title": f"maker_{i}",
+            "string_map_data": {
+                "Saved on": {"href": f"https://www.instagram.com/p/P{i}/"}
+            },
+        }
+        for i in range(105)
+    ]
+    batch_calls = 0
+
+    def quick_add_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal batch_calls
+        batch_calls += 1
+        items = json.loads(request.content)["items"]
+        if batch_calls == 1:
+            return httpx.Response(
+                422,
+                json={"detail": [{"path": "$.items[0]", "message": "bad item"}]},
+            )
+        if items == ["@maker_0"]:
+            return httpx.Response(
+                422,
+                json={"detail": [{"path": "$.items[0]", "message": "rejected zero"}]},
+            )
+        if len(items) == 1:
+            return httpx.Response(201, json=[])
+        return httpx.Response(502, text="bad gateway")
+
+    web.post(f"{API}/quick-add").mock(side_effect=quick_add_handler)
+    complete = web.post(f"{API}/jobs/20/complete").respond(
+        200, json={"job": {}, "draft": None}
+    )
+
+    await _worker(rig, settings).handle(
+        Job(
+            20,
+            "ig_export_import",
+            {
+                "filename": "saved_posts.json",
+                "content": json.dumps({"saved_saved_media": entries}),
+            },
+            1,
+        )
+    )
+
+    notes = _body(complete)["result"]["notes"]
+    assert notes[:4] == [
+        "queued 99 handles",
+        "skipped 0 links that are not profiles",
+        "skipped 0 duplicates",
+        "rejected @maker_0: rejected zero",
+    ]
+    assert notes[4].startswith("stopped early: HTTPStatusError:")
+    assert notes[4].endswith("; 5 handles not queued")
 
 
 async def test_ig_export_without_valid_handles_skips_quick_add(

@@ -15,8 +15,8 @@ from conftest import (
     serve_clay_studio,
 )
 
-from maker_map_worker.__main__ import build_worker
-from maker_map_worker.config import Settings, from_env
+from maker_map_worker.__main__ import build_worker, main
+from maker_map_worker.config import ConfigError, Settings, from_env
 from maker_map_worker.llm import EXTRACTED_FIELDS, LlmExtractor, response_schema
 
 WEBSITE = {
@@ -273,3 +273,21 @@ async def test_quick_add_job_falls_back_to_structured_data_on_llm_failure(
         and expected_note in note
         for note in notes
     )
+
+
+@pytest.mark.parametrize("raw_timeout", ["abc", "0", "-5", "nan"])
+async def test_invalid_llm_timeout_gives_clear_startup_error(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    raw_timeout: str,
+) -> None:
+    monkeypatch.setenv("LLM_TIMEOUT", raw_timeout)
+
+    with pytest.raises(ConfigError, match="LLM_TIMEOUT"):
+        from_env()
+
+    with caplog.at_level("ERROR"):
+        code = await main(once=True)
+
+    assert code == 2
+    assert any("LLM_TIMEOUT" in rec.message for rec in caplog.records)

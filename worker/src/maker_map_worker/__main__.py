@@ -66,7 +66,11 @@ async def build_worker(settings: config.Settings) -> AsyncIterator[Worker]:
 
 
 async def main(once: bool) -> int:
-    settings = config.from_env()
+    try:
+        settings = config.from_env()
+    except config.ConfigError as exc:
+        log.error("%s", exc)
+        return 2
     if not settings.schema_path.is_file():
         log.error(
             "entity schema not found at %s (set MAKER_MAP_SCHEMA)", settings.schema_path

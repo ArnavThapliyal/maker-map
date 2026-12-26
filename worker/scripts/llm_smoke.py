@@ -77,15 +77,22 @@ async def run_smoke(
     base_url: str,
     model: str,
     api_key: str = "",
-    timeout: float = 60.0,
+    timeout: float | None = None,
 ) -> JsonObject:
     settings = config.from_env()
+    effective_timeout = (
+        timeout
+        if timeout is not None
+        else (
+            settings.llm_timeout if os.environ.get("LLM_TIMEOUT", "").strip() else 60.0
+        )
+    )
     schema = EntitySchema(settings.schema_path)
     pages = _sample_pages()
     heuristic = heuristic_fields(pages)
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with httpx.AsyncClient(timeout=effective_timeout) as client:
         extractor = LlmExtractor(
-            base_url, model, api_key, schema, client, timeout=timeout
+            base_url, model, api_key, schema, client, timeout=effective_timeout
         )
         return await extractor.extract(pages_text(pages), hints(heuristic))
 
@@ -112,7 +119,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--timeout",
         type=float,
-        default=float(os.environ.get("LLM_TIMEOUT") or "60"),
+        default=None,
         help="Request timeout in seconds (default: LLM_TIMEOUT or 60)",
     )
     return parser
