@@ -23,5 +23,6 @@ var/*
 .vscode/
 .idea/
 
-# cmux-swarm working files (worker reports, plans)
+# cmux-swarm working files (worker reports, plans) and agent git worktrees
 .swarm/
+.claude/worktrees/
