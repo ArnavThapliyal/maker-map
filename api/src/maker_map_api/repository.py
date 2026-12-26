@@ -458,7 +458,10 @@ def list_jobs(
     sql = "SELECT * FROM jobs"
     if where:
         sql += " WHERE " + " AND ".join(where)
-    return [_job_row(r) for r in conn.execute(sql + " ORDER BY id", params)]
+    return [
+        _job_row(r, redact_upload=True)
+        for r in conn.execute(sql + " ORDER BY id", params)
+    ]
 
 
 def _insert_job(
@@ -477,11 +480,23 @@ def _get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
     )
 
 
-def _job_row(row: sqlite3.Row) -> JobRow:
+def _redact_payload(kind: str, payload: JsonValue) -> JsonValue:
+    if kind == "ig_export_import" and isinstance(payload, dict):
+        filename = payload.get("filename")
+        content = payload.get("content")
+        size = len(content.encode("utf-8")) if isinstance(content, str) else 0
+        return {"filename": filename, "size": size}
+    return payload
+
+
+def _job_row(row: sqlite3.Row, *, redact_upload: bool = False) -> JobRow:
+    payload: JsonValue = json.loads(row["payload"])
+    if redact_upload:
+        payload = _redact_payload(row["kind"], payload)
     return {
         "id": row["id"],
         "kind": row["kind"],
-        "payload": json.loads(row["payload"]),
+        "payload": payload,
         "status": row["status"],
         "attempts": row["attempts"],
         "error": row["error"],
@@ -797,3 +812,63 @@ def _row_id(lastrowid: int | None) -> int:
     if lastrowid is None:
         raise RuntimeError("INSERT did not return a row id")
     return lastrowid
+
+
+RECENT_VIEWS_LIMIT = 50
+
+
+def _utc_now_precise() -> str:
+    return datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def record_recent_view(
+    conn: sqlite3.Connection, entity_id: str, now: Clock = _utc_now_precise
+) -> None:
+    viewed_at = now()
+    with conn:
+        if not _exists(conn, entity_id):
+            raise NotFoundError(entity_id)
+        # Delete + insert advances rowid so re-views within the same timestamp tick still move to front.
+        conn.execute("DELETE FROM recent_views WHERE entity_id = ?", (entity_id,))
+        conn.execute(
+            "INSERT INTO recent_views (entity_id, viewed_at) VALUES (?, ?)",
+            (entity_id, viewed_at),
+        )
+        conn.execute(
+            "DELETE FROM recent_views WHERE entity_id NOT IN ("
+            "SELECT entity_id FROM recent_views ORDER BY viewed_at DESC, rowid DESC LIMIT ?"
+            ")",
+            (RECENT_VIEWS_LIMIT,),
+        )
+
+
+def list_recent_views(
+    conn: sqlite3.Connection, limit: int = 10
+) -> list[EntityRecord]:
+    rows = conn.execute(
+        "SELECT e.* FROM recent_views r JOIN entities e ON e.id = r.entity_id "
+        "ORDER BY r.viewed_at DESC, r.rowid DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    return [_to_record(conn, row) for row in rows]
+
+
+def known_facet_values(
+    conn: sqlite3.Connection,
+) -> tuple[dict[str, str], dict[str, str]]:
+    """Return {lowercase: canonical} maps for categories and formats present in entities."""
+    categories = {
+        str(row[0]).lower(): str(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT value FROM entities, json_each(categories)"
+        )
+        if row[0] is not None
+    }
+    formats = {
+        str(row[0]).lower(): str(row[0])
+        for row in conn.execute(
+            "SELECT DISTINCT value FROM entities, json_each(formats)"
+        )
+        if row[0] is not None
+    }
+    return categories, formats

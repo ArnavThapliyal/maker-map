@@ -19,6 +19,11 @@ class QuickAddIn(BaseModel):
     items: Annotated[list[str], Field(min_length=1, max_length=100)]
 
 
+class IgExportImportIn(BaseModel):
+    filename: Annotated[str, Field(min_length=1, max_length=255)]
+    content: str
+
+
 class ClaimIn(BaseModel):
     worker_id: WorkerId
     kinds: list[str] | None = None
@@ -78,6 +83,38 @@ def quick_add(conn: Conn, body: QuickAddIn) -> list[repository.JobRow]:
     if issues:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=issues)
     return repository.enqueue_jobs(conn, "quick_add", payloads)
+
+
+MAX_IG_EXPORT_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/imports/instagram-saved", status_code=status.HTTP_201_CREATED)
+def import_instagram_saved(conn: Conn, body: IgExportImportIn) -> repository.JobRow:
+    issues: list[ValidationIssue] = []
+    filename = body.filename.strip()
+    lower_name = filename.lower()
+    if not lower_name.endswith((".json", ".html")) or not filename.rsplit(".", 1)[0]:
+        issues.append(
+            {
+                "path": "$.filename",
+                "message": "filename must end in .json or .html",
+            }
+        )
+
+    byte_len = len(body.content.encode("utf-8"))
+    if byte_len < 1 or byte_len > MAX_IG_EXPORT_BYTES:
+        issues.append(
+            {
+                "path": "$.content",
+                "message": f"content must be between 1 byte and {MAX_IG_EXPORT_BYTES} bytes",
+            }
+        )
+
+    if issues:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=issues)
+
+    payload: JsonValue = {"filename": filename, "content": body.content}
+    return repository.enqueue_jobs(conn, "ig_export_import", [payload])[0]
 
 
 @router.get("/jobs")

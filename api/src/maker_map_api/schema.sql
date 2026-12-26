@@ -77,6 +77,11 @@ CREATE TABLE IF NOT EXISTS drafts (
     updated_at       TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS recent_views (
+    entity_id TEXT PRIMARY KEY REFERENCES entities(id) ON DELETE CASCADE,
+    viewed_at TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_handles_entity ON handles(entity_id);
 CREATE INDEX IF NOT EXISTS idx_sources_entity ON sources(entity_id);
 CREATE INDEX IF NOT EXISTS idx_flags_entity ON flags(entity_id);
