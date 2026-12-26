@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Job } from '../api/types'
 import { calls, mockFetch, renderPage } from '../test/utils'
 import { QuickAddPage } from './QuickAddPage'
@@ -160,5 +160,33 @@ describe('QuickAddPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not import IG export: filename must end in .json or .html',
     )
+  })
+
+  it('rejects IG Saved export files over 5 MB client-side without calling the API', async () => {
+    const fetchMock = mockFetch({ 'GET /jobs': { body: [] }, 'GET /drafts': { body: [] } })
+    const user = userEvent.setup()
+    renderPage(<QuickAddPage />)
+
+    const fileInput = await screen.findByLabelText(/Import IG Saved export/i)
+    const oversized = new File(['{}'], 'huge.json', { type: 'application/json' })
+    Object.defineProperty(oversized, 'size', { value: 5 * 1024 * 1024 + 1 })
+    await user.upload(fileInput, oversized)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('file exceeds 5 MB limit')
+    expect(calls(fetchMock).filter((c) => c.method === 'POST')).toHaveLength(0)
+  })
+
+  it('shows an error message when reading the IG Saved export file fails', async () => {
+    const fetchMock = mockFetch({ 'GET /jobs': { body: [] }, 'GET /drafts': { body: [] } })
+    const user = userEvent.setup()
+    renderPage(<QuickAddPage />)
+
+    const fileInput = await screen.findByLabelText(/Import IG Saved export/i)
+    const broken = new File(['{}'], 'broken.json', { type: 'application/json' })
+    vi.spyOn(broken, 'text').mockRejectedValueOnce(new Error('permission denied'))
+    await user.upload(fileInput, broken)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read IG export: permission denied')
+    expect(calls(fetchMock).filter((c) => c.method === 'POST')).toHaveLength(0)
   })
 })

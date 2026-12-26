@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { calls, entity, mockFetch, renderPage } from '../test/utils'
 import { SearchPage } from './SearchPage'
 
@@ -164,5 +164,174 @@ describe('SearchPage', () => {
     expect(await screen.findByRole('heading', { name: 'Recently viewed' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Veter Atelier (SE)' }))
     await waitFor(() => expect(location()).toBe('/?entity=veter-atelier'.replace('veter-atelier', 'recent-2')))
+  })
+
+  it('ignores a slow NL response if a newer plain/facet search ran while NL was pending', async () => {
+    let resolveSlowNl!: (response: Response) => void
+    const slowNlPromise = new Promise<Response>((resolve) => {
+      resolveSlowNl = resolve
+    })
+
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input))
+      const method = init?.method ?? 'GET'
+      if (method === 'GET' && url.pathname === '/recent') {
+        return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'GET' && url.pathname === '/entities') {
+        const list =
+          url.searchParams.get('shipping_scope') === 'domestic'
+            ? [entity({ id: 'plain-domestic', name: 'Newer Domestic Maker' })]
+            : [entity({ id: 'initial', name: 'Initial Maker' })]
+        return new Response(JSON.stringify(list), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      if (method === 'POST' && url.pathname === '/search/nl') {
+        return slowNlPromise
+      }
+      return new Response(JSON.stringify({ detail: 'unexpected' }), { status: 500 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    renderPage(<SearchPage />)
+    expect(await screen.findByRole('button', { name: 'Initial Maker' })).toBeInTheDocument()
+
+    await user.click(screen.getByLabelText('Natural language'))
+    await user.type(screen.getByRole('searchbox'), 'slow query')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    // While NL is still pending, user switches to a facet filter (plain search)
+    await user.selectOptions(screen.getByLabelText('Shipping scope'), 'domestic')
+    expect(await screen.findByRole('button', { name: 'Newer Domestic Maker' })).toBeInTheDocument()
+
+    // Now the stale slow NL response resolves; it must NOT overwrite the newer facet search
+    resolveSlowNl(
+      new Response(
+        JSON.stringify({
+          results: [entity({ id: 'stale-nl', name: 'Stale NL Maker' })],
+          applied_filters: {
+            q: 'stale',
+            entity_type: null,
+            category: 'perfume',
+            shipping_scope: null,
+            origin_country: null,
+            price_tier: null,
+            format: null,
+          },
+          parser: 'rules',
+          note: 'Stale NL note',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    await Promise.resolve()
+    expect(screen.getByRole('button', { name: 'Newer Domestic Maker' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Stale NL Maker' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Stale NL note')).not.toBeInTheDocument()
+  })
+
+  it('ignores an older NL response when a newer NL search completes first', async () => {
+    let resolveFirstNl!: (response: Response) => void
+    const firstNlPromise = new Promise<Response>((resolve) => {
+      resolveFirstNl = resolve
+    })
+    let nlCount = 0
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const url = new URL(String(input))
+        const method = init?.method ?? 'GET'
+        if (method === 'GET' && url.pathname === '/recent') {
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (method === 'GET' && url.pathname === '/entities') {
+          return new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        }
+        if (method === 'POST' && url.pathname === '/search/nl') {
+          nlCount += 1
+          if (nlCount === 1) return firstNlPromise
+          return new Response(
+            JSON.stringify({
+              results: [entity({ id: 'nl-2', name: 'Second NL Maker' })],
+              applied_filters: {
+                q: 'second',
+                entity_type: null,
+                category: null,
+                shipping_scope: null,
+                origin_country: null,
+                price_tier: null,
+                format: null,
+              },
+              parser: 'rules',
+              note: 'Second note',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return new Response(JSON.stringify({ detail: 'unexpected' }), { status: 500 })
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderPage(<SearchPage />)
+
+    await user.click(screen.getByLabelText('Natural language'))
+    await user.type(screen.getByRole('searchbox'), 'first')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    await user.clear(screen.getByRole('searchbox'))
+    await user.type(screen.getByRole('searchbox'), 'second')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    expect(await screen.findByRole('button', { name: 'Second NL Maker' })).toBeInTheDocument()
+    expect(screen.getByText('Second note')).toBeInTheDocument()
+
+    resolveFirstNl(
+      new Response(
+        JSON.stringify({
+          results: [entity({ id: 'nl-1', name: 'First NL Maker' })],
+          applied_filters: {
+            q: 'first',
+            entity_type: null,
+            category: 'perfume',
+            shipping_scope: null,
+            origin_country: null,
+            price_tier: null,
+            format: null,
+          },
+          parser: 'rules',
+          note: 'First note',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+
+    await Promise.resolve()
+    expect(screen.getByRole('button', { name: 'Second NL Maker' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'First NL Maker' })).not.toBeInTheDocument()
+    expect(screen.queryByText('First note')).not.toBeInTheDocument()
+  })
+
+  it('preserves concurrent URL params like ?entity= on NL fallback and pill removal', async () => {
+    mockFetch({
+      'GET /entities': { body: [] },
+      'GET /recent': {
+        body: [entity({ id: 'opened-id', name: 'Opened Maker', origin_country: 'IN' })],
+      },
+      'POST /search/nl': { status: 500, body: { detail: 'nl down' } },
+    })
+    const user = userEvent.setup()
+    renderPage(<SearchPage />)
+
+    await user.click(await screen.findByRole('button', { name: 'Opened Maker (IN)' }))
+    await waitFor(() => expect(location()).toBe('/?entity=opened-id'))
+
+    await user.click(screen.getByLabelText('Natural language'))
+    await user.type(screen.getByRole('searchbox'), 'attar')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => expect(location()).toBe('/?entity=opened-id&q=attar'))
   })
 })

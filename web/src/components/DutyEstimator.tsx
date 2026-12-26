@@ -34,7 +34,7 @@ function findMatchedChapter(
   return null
 }
 
-function DutyBreakdown({ result }: { result: DutyEstimateResponse }) {
+function DutyBreakdown({ result, inputCurrency }: { result: DutyEstimateResponse; inputCurrency: string }) {
   return (
     <div className="duty-result">
       <p className="duty-kind">
@@ -45,7 +45,11 @@ function DutyBreakdown({ result }: { result: DutyEstimateResponse }) {
         <p className="hint">
           HS chapter {result.hs_chapter}
           {result.hs_description ? ` — ${result.hs_description}` : ''}
-          {result.exchange_rate !== null ? ` · Rate: ${result.exchange_rate} ${result.currency}` : ''}
+        </p>
+      )}
+      {result.exchange_rate !== null && (
+        <p className="hint">
+          Exchange rate: 1 {inputCurrency} = {result.exchange_rate} {result.currency}
         </p>
       )}
       {result.warnings.length > 0 && (
@@ -170,12 +174,18 @@ export function DutyEstimator({ entity }: { entity: Entity }) {
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     if (!meta.data) return
-    const itemNum = Number(itemValue)
-    const shippingNum = Number(shippingCost)
+    const trimmedItem = itemValue.trim()
+    const trimmedShipping = shippingCost.trim()
     if (!/^[A-Z]{2}$/.test(effectiveDestination)) {
       setValidationError('Enter a 2-letter destination country code (e.g. IN).')
       return
     }
+    if (!trimmedItem) {
+      setValidationError('Enter an item value (0 or greater).')
+      return
+    }
+    const itemNum = Number(trimmedItem)
+    const shippingNum = trimmedShipping === '' ? 0 : Number(trimmedShipping)
     if (!Number.isFinite(itemNum) || itemNum < 0 || !Number.isFinite(shippingNum) || shippingNum < 0) {
       setValidationError('Item value and shipping cost must be 0 or greater.')
       return
@@ -297,7 +307,7 @@ export function DutyEstimator({ entity }: { entity: Entity }) {
           {validationError && <p role="alert">{validationError}</p>}
           {estimate.error && <p role="alert">Could not estimate duty: {estimate.error.message}</p>}
           {estimate.data ? (
-            <DutyBreakdown result={estimate.data} />
+            <DutyBreakdown result={estimate.data} inputCurrency={estimate.variables?.currency ?? currency} />
           ) : (
             <p className="duty-disclaimer" role="note">
               {meta.data.disclaimer} (Effective: {meta.data.effective_date})

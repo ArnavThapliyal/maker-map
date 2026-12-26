@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { AppliedFilters, Entity, NLSearchRequest } from '../api/types'
@@ -21,6 +21,11 @@ interface NlState {
   results: Entity[]
   appliedFilters: AppliedFilters
   note: string | null
+}
+
+interface NlMutationVars {
+  payload: NLSearchRequest
+  seq: number
 }
 
 function applyFiltersToParams(
@@ -46,13 +51,25 @@ export function SearchPage() {
   const [nlMode, setNlMode] = useState(false)
   const [nlState, setNlState] = useState<NlState | null>(null)
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null)
+  const [pendingNlSeq, setPendingNlSeq] = useState<number | null>(null)
+  const requestSeqRef = useRef(0)
+
+  const updateFilterParams = (filters: Partial<Record<FilterKey, string | null | undefined>>) => {
+    setParams((prev) => {
+      const next = applyFiltersToParams(prev, filters)
+      if (next.toString() === prev.toString()) {
+        queueMicrotask(() => void queryClient.invalidateQueries({ queryKey: ['entities'] }))
+        return prev
+      }
+      return next
+    })
+  }
 
   const nlSearch = useMutation({
-    mutationFn: (payload: NLSearchRequest) => api.searchNL(payload),
-    onMutate: () => {
-      setFallbackNotice(null)
-    },
-    onSuccess: (response) => {
+    mutationFn: ({ payload }: NlMutationVars) => api.searchNL(payload),
+    onSuccess: (response, { seq }) => {
+      if (seq !== requestSeqRef.current) return
+      setPendingNlSeq(null)
       setNlState({
         mode: 'results',
         results: response.results,
@@ -60,48 +77,47 @@ export function SearchPage() {
         note: response.note,
       })
     },
-    onError: (error, variables) => {
+    onError: (error, { payload, seq }) => {
+      if (seq !== requestSeqRef.current) return
+      setPendingNlSeq(null)
       setNlState(null)
       setFallbackNotice(
         `Natural-language search failed (${error.message}); showing keyword search results instead.`,
       )
-      const prevSearch = params.toString()
-      const nextParams = applyFiltersToParams(params, {
-        q: variables.query,
-        ...variables.filters,
+      updateFilterParams({
+        q: payload.query,
+        ...payload.filters,
       })
-      if (nextParams.toString() === prevSearch) {
-        void queryClient.invalidateQueries({ queryKey: ['entities'] })
-      } else {
-        setParams(nextParams)
-      }
     },
   })
 
-  const showingNlResults = nlState?.mode === 'results' && !nlSearch.isPending
-  const entities = useEntitySearch(filtersFromParams(params), !showingNlResults && !nlSearch.isPending)
+  const isNlPending = pendingNlSeq !== null
+  const showingNlResults = nlState?.mode === 'results' && !isNlPending
+  const entities = useEntitySearch(filtersFromParams(params), !showingNlResults)
   const recent = useQuery({ queryKey: ['recent'], queryFn: () => api.listRecent(10) })
 
   const handleNlSearch = (query: string, filters: NonNullable<NLSearchRequest['filters']>) => {
-    nlSearch.mutate({ query, filters })
+    const seq = requestSeqRef.current + 1
+    requestSeqRef.current = seq
+    setPendingNlSeq(seq)
+    setFallbackNotice(null)
+    nlSearch.mutate({ payload: { query, filters }, seq })
   }
 
   const handlePlainSearch = () => {
+    requestSeqRef.current += 1
+    setPendingNlSeq(null)
     setNlState(null)
     setFallbackNotice(null)
   }
 
   const removePill = (key: FilterKey) => {
     if (!nlState) return
+    requestSeqRef.current += 1
+    setPendingNlSeq(null)
     const nextApplied: AppliedFilters = { ...nlState.appliedFilters, [key]: null }
     setNlState({ ...nlState, mode: 'entities', appliedFilters: nextApplied })
-    const prevSearch = params.toString()
-    const nextParams = applyFiltersToParams(params, nextApplied)
-    if (nextParams.toString() === prevSearch) {
-      void queryClient.invalidateQueries({ queryKey: ['entities'] })
-    } else {
-      setParams(nextParams)
-    }
+    updateFilterParams(nextApplied)
   }
 
   const activePills = nlState
@@ -111,9 +127,9 @@ export function SearchPage() {
       })
     : []
 
-  const resultsData = nlSearch.isPending ? undefined : showingNlResults ? nlState.results : entities.data
-  const resultsPending = nlSearch.isPending || (!showingNlResults && entities.isPending)
-  const resultsError = nlSearch.isPending || showingNlResults ? null : entities.error
+  const resultsData = isNlPending ? undefined : showingNlResults ? nlState.results : entities.data
+  const resultsPending = isNlPending || (!showingNlResults && entities.isPending)
+  const resultsError = isNlPending || showingNlResults ? null : entities.error
 
   return (
     <section aria-labelledby="search-title">

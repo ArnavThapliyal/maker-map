@@ -54,8 +54,7 @@ describe('EntityDrawer', () => {
     window.localStorage.clear()
   })
 
-  it('records a recent view when opened and keeps the duty estimator collapsed by default', async () => {
-    let recentCount = 0
+  it('records a single recent view after the drawer settles and keeps the duty estimator collapsed by default', async () => {
     const fetchMock = mockFetch({
       'GET /entities/swedish-wood': {
         body: entity({
@@ -66,18 +65,20 @@ describe('EntityDrawer', () => {
           categories: ['furniture'],
         }),
       },
-      'POST /recent': () => {
-        recentCount += 1
-        return { status: 204 }
-      },
+      'POST /recent': { status: 204 },
     })
     renderPage(<EntityDrawer />, '/?entity=swedish-wood')
 
     expect(await screen.findByRole('heading', { name: 'Nordic Woodcraft' })).toBeInTheDocument()
-    await waitFor(() => expect(recentCount).toBe(1))
-    expect(calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/recent')?.body).toEqual({
-      entity_id: 'swedish-wood',
+    expect(await screen.findByText('furniture')).toBeInTheDocument()
+    await waitFor(() => {
+      const recentPosts = calls(fetchMock).filter((c) => c.method === 'POST' && c.url.pathname === '/recent')
+      expect(recentPosts).toHaveLength(1)
     })
+    await Promise.resolve()
+    const recentPosts = calls(fetchMock).filter((c) => c.method === 'POST' && c.url.pathname === '/recent')
+    expect(recentPosts).toHaveLength(1)
+    expect(recentPosts[0].body).toEqual({ entity_id: 'swedish-wood' })
 
     const summary = screen.getByText('Import duty estimator')
     const details = summary.closest('details')
@@ -120,6 +121,7 @@ describe('EntityDrawer', () => {
     await user.click(screen.getByRole('button', { name: 'Estimate duty' }))
 
     expect(await screen.findByText('Estimated import charges for India.')).toBeInTheDocument()
+    expect(screen.getByText('Exchange rate: 1 EUR = 89.1 INR')).toBeInTheDocument()
     expect(screen.getByText(/Customs value \(CIF\):/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Indian Customs Valuation Rules' })).toHaveAttribute(
       'href',
@@ -145,24 +147,55 @@ describe('EntityDrawer', () => {
     })
   })
 
-  it.each<{ kind: DutyEstimateResponse['kind']; message: string; totals: DutyEstimateResponse['totals'] }>([
+  it('requires a non-empty item value before submitting a duty estimate', async () => {
+    const fetchMock = mockFetch({
+      'GET /entities/e1': {
+        body: entity({ id: 'e1', origin_country: 'IN', shipping_scope: 'domestic_only', categories: ['perfume'] }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=e1')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+    const itemInput = await screen.findByLabelText('Item value')
+    await user.clear(itemInput)
+    await user.click(screen.getByRole('button', { name: 'Estimate duty' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter an item value (0 or greater).')
+    expect(calls(fetchMock).filter((c) => c.url.pathname === '/duty/estimate')).toHaveLength(0)
+  })
+
+  it.each<{
+    kind: DutyEstimateResponse['kind']
+    destination: string
+    customCode?: string
+    message: string
+    totals: DutyEstimateResponse['totals']
+  }>([
     {
       kind: 'domestic',
+      destination: 'IN',
       message: 'No import duty applies for domestic orders.',
       totals: { item: 100, shipping: 10, duty: 0, tax: 0, fees: 0, total: 110 },
     },
     {
       kind: 'not_shipped',
+      destination: 'US',
       message: 'This seller ships only within India.',
       totals: null,
     },
     {
       kind: 'unsupported',
+      destination: 'OTHER',
+      customCode: 'JP',
       message: 'No duty rules available for JP.',
       totals: null,
     },
-  ])('renders $kind duty responses cleanly', async ({ kind, message, totals }) => {
-    mockFetch({
+  ])('renders $kind duty responses cleanly', async ({ kind, destination, customCode, message, totals }) => {
+    const expectedDestination = customCode ?? destination
+    const fetchMock = mockFetch({
       'GET /entities/e1': {
         body: entity({ id: 'e1', origin_country: 'IN', shipping_scope: 'domestic_only', categories: ['perfume'] }),
       },
@@ -173,7 +206,7 @@ describe('EntityDrawer', () => {
           kind,
           message,
           origin_country: 'IN',
-          destination_country: 'US',
+          destination_country: expectedDestination,
           hs_chapter: '33',
           hs_description: 'Essential oils and perfumery',
           currency: 'INR',
@@ -190,9 +223,19 @@ describe('EntityDrawer', () => {
     renderPage(<EntityDrawer />, '/?entity=e1')
 
     await user.click(await screen.findByText('Import duty estimator'))
+    await user.selectOptions(await screen.findByLabelText('Destination country'), destination)
+    if (customCode) {
+      await user.type(screen.getByLabelText('Destination code'), customCode)
+    }
     await user.click(await screen.findByRole('button', { name: 'Estimate duty' }))
 
     expect(await screen.findByText(message)).toBeInTheDocument()
+    const estimateCall = calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/duty/estimate')
+    expect(estimateCall?.body).toMatchObject({
+      origin_country: 'IN',
+      destination_country: expectedDestination,
+      shipping_scope: 'domestic_only',
+    })
     expect(screen.getByText('Data effective: 2026-12-01')).toBeInTheDocument()
     expect(screen.getByRole('note')).toHaveTextContent(META.disclaimer)
     if (totals) {

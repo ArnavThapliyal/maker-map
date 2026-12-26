@@ -6,6 +6,7 @@ import { PendingDrafts } from '../components/DraftReview'
 import { label } from '../format'
 
 const POLL_MS = 2000
+const MAX_IG_EXPORT_BYTES = 5 * 1024 * 1024
 
 function field(value: JsonValue, key: string): string | undefined {
   if (!isRecord(value)) return undefined
@@ -56,6 +57,7 @@ export function QuickAddPage() {
   const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [sent, setSent] = useState<string[]>([])
+  const [igReadError, setIgReadError] = useState<string | null>(null)
   const jobs = useQuery({
     queryKey: ['jobs', 'inbox'],
     queryFn: listInboxJobs,
@@ -71,6 +73,9 @@ export function QuickAddPage() {
   const importIg = useMutation({
     mutationFn: ({ filename, content }: { filename: string; content: string }) =>
       api.importInstagramSaved(filename, content),
+    onMutate: () => {
+      setIgReadError(null)
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['jobs'] })
     },
@@ -92,10 +97,30 @@ export function QuickAddPage() {
     const file = input.files?.[0]
     if (!file) return
     const filename = file.name
-    const content = await file.text()
+    const size = file.size
     input.value = ''
+    setIgReadError(null)
+    importIg.reset()
+
+    if (size > MAX_IG_EXPORT_BYTES) {
+      setIgReadError('Could not import IG export: file exceeds 5 MB limit.')
+      return
+    }
+
+    let content: string
+    try {
+      content = await file.text()
+    } catch (err) {
+      const detail = err instanceof Error && err.message ? err.message : 'failed to read file'
+      setIgReadError(`Could not read IG export: ${detail}`)
+      return
+    }
+
     importIg.mutate({ filename, content })
   }
+
+  const igErrorMessage =
+    igReadError ?? (importIg.error ? `Could not import IG export: ${importIg.error.message}` : null)
 
   const perLine = add.error ? lineErrors(add.error, sent) : []
 
@@ -147,7 +172,7 @@ export function QuickAddPage() {
             Queued IG export job {importIg.data.id} ({field(importIg.data.payload, 'filename') ?? 'export'}).
           </p>
         )}
-        {importIg.error && <p role="alert">Could not import IG export: {importIg.error.message}</p>}
+        {igErrorMessage && <p role="alert">{igErrorMessage}</p>}
       </div>
 
       <h2>Jobs</h2>
