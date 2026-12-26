@@ -18,6 +18,7 @@ from .records import (
     FlagStatus,
     FlagType,
     Handle,
+    JobStatus,
     Location,
     Source,
 )
@@ -509,14 +510,19 @@ def claim_job(
     with conn:
         # A job whose worker died on its last allowed attempt would otherwise be reclaimed forever.
         expired = conn.execute(
-            "UPDATE jobs SET status = 'failed', error = 'lease expired on final attempt', "
-            "claimed_by = NULL, lease_expires_at = NULL, updated_at = ? "
-            "WHERE status = 'running' AND lease_expires_at < ? AND attempts >= ? "
-            "RETURNING payload",
-            (current, current, MAX_ATTEMPTS),
+            "SELECT id, payload FROM jobs "
+            "WHERE status = 'running' AND lease_expires_at < ? AND attempts >= ?",
+            (current, MAX_ATTEMPTS),
         ).fetchall()
-        for failed in expired:
-            _set_linked_flag(conn, _flag_id_of(json.loads(failed["payload"])), "open")
+        for job_row in expired:
+            _release_job(
+                conn,
+                job_row["id"],
+                json.loads(job_row["payload"]),
+                "failed",
+                current,
+                error="lease expired on final attempt",
+            )
         row = conn.execute(
             "UPDATE jobs SET status = 'running', attempts = attempts + 1, claimed_by = ?, "
             "lease_expires_at = ?, updated_at = ? "
@@ -557,16 +563,17 @@ def complete_job(
     draft_id: int | None = None
     with conn:
         job = _require_owned(conn, job_id, worker_id)
-        conn.execute(
-            "UPDATE jobs SET status = 'done', result = ?, error = NULL, claimed_by = NULL, "
-            "lease_expires_at = NULL, updated_at = ? WHERE id = ?",
-            (json.dumps(result), current, job_id),
+        _release_job(
+            conn,
+            job_id,
+            job["payload"],
+            "done",
+            current,
+            result=result,
+            has_draft=draft is not None,
         )
         flag_id = _flag_id_of(job["payload"])
-        if draft is None:
-            # Nothing new was found: hand the flag back to the user.
-            _set_linked_flag(conn, flag_id, "open")
-        else:
+        if draft is not None:
             draft_id = _row_id(
                 conn.execute(
                     "INSERT INTO drafts (job_id, target_entity_id, flag_id, record, link_confidence, "
@@ -598,14 +605,38 @@ def fail_job(
     with conn:
         job = _require_owned(conn, job_id, worker_id)
         requeue = retryable and job["attempts"] < MAX_ATTEMPTS
-        conn.execute(
-            "UPDATE jobs SET status = ?, error = ?, claimed_by = NULL, lease_expires_at = NULL, "
-            "updated_at = ? WHERE id = ?",
-            ("queued" if requeue else "failed", error, current, job_id),
-        )
-        if not requeue:
-            _set_linked_flag(conn, _flag_id_of(job["payload"]), "open")
+        status: JobStatus = "queued" if requeue else "failed"
+        _release_job(conn, job_id, job["payload"], status, current, error=error)
     return _get_job(conn, job_id)
+
+
+def _release_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    payload: JsonValue,
+    status: JobStatus,
+    current: str,
+    *,
+    error: str | None = None,
+    result: JsonValue = None,
+    has_draft: bool = False,
+) -> None:
+    """Drop the worker's claim and settle the linked flag; every way a job leaves 'running'."""
+    conn.execute(
+        "UPDATE jobs SET status = ?, error = ?, result = ?, claimed_by = NULL, "
+        "lease_expires_at = NULL, updated_at = ? WHERE id = ?",
+        (
+            status,
+            error,
+            None if result is None else json.dumps(result),
+            current,
+            job_id,
+        ),
+    )
+    # A failed job, or a finished one with nothing new, hands the flag back to the user;
+    # a draft keeps it in 'rechecking' until the draft is approved or rejected.
+    if status == "failed" or (status == "done" and not has_draft):
+        _set_linked_flag(conn, _flag_id_of(payload), "open")
 
 
 def _require_owned(conn: sqlite3.Connection, job_id: int, worker_id: str) -> JobRow:
