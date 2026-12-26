@@ -1,0 +1,240 @@
+{
+  "effective_date": "2026-12-01",
+  "sources": [
+    {
+      "label": "maker-map entity categories mapped to WCO HS chapters",
+      "url": "https://github.com/datasets/harmonized-system"
+    }
+  ],
+  "mappings": {
+    "honey": {
+      "chapter": "04",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 04 (0409 Natural honey)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "perfume": {
+      "chapter": "33",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 33 (3303 Perfumes and toilet waters)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "fragrance": {
+      "chapter": "33",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 33 (3303 Perfumes and toilet waters)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "cosmetics": {
+      "chapter": "33",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 33 (3304 Beauty/makeup preparations)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "skincare": {
+      "chapter": "33",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 33 (3304 Skin care preparations)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "soap": {
+      "chapter": "34",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 34 (3401 Soap)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "candles": {
+      "chapter": "34",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 34 (3406 Candles, tapers)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "leather": {
+      "chapter": "42",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 42 (Articles of leather)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "leathercraft": {
+      "chapter": "42",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 42 (Articles of leather)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "bags": {
+      "chapter": "42",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 42 (4202 Handbags and travel goods)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "woodcraft": {
+      "chapter": "44",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 44 (Wood and articles of wood)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "woodworking": {
+      "chapter": "44",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 44 (Wood and articles of wood)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "knitwear": {
+      "chapter": "61",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 61 (Knitted or crocheted apparel)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "apparel": {
+      "chapter": "62",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 62 (Woven apparel)",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Approximated to Chapter 62 (woven apparel); knitted apparel falls under Chapter 61."
+    },
+    "clothing": {
+      "chapter": "62",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 62 (Woven apparel)",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Approximated to Chapter 62 (woven apparel); knitted apparel falls under Chapter 61."
+    },
+    "textiles": {
+      "chapter": "63",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 63 (Other made-up textile articles)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "linens": {
+      "chapter": "63",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 63 (6302 Bed, table, kitchen linen)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "ceramics": {
+      "chapter": "69",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 69 (Ceramic products)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "pottery": {
+      "chapter": "69",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 69 (6912 Ceramic tableware and ornamental articles)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "jewellery": {
+      "chapter": "71",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 71 (7113/7117 Jewellery)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "jewelry": {
+      "chapter": "71",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 71 (7113/7117 Jewellery)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "furniture": {
+      "chapter": "94",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 94 (Furniture and lighting)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "lighting": {
+      "chapter": "94",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 94 (9405 Luminaires and lighting fittings)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "toys": {
+      "chapter": "95",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 95 (Toys, games and sports requisites)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "games": {
+      "chapter": "95",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 95 (9504/9505 Games and festive articles)",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    "stationery": {
+      "chapter": "96",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 96 (9608/9609 Writing instruments)",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Approximated to Chapter 96 (pens/brushes); paper stationery falls under Chapter 48."
+    },
+    "crafts": {
+      "chapter": "96",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 96 (Miscellaneous manufactured articles)",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Approximated to Chapter 96 (miscellaneous manufactured articles); material-specific crafts may belong to other chapters."
+    },
+    "misc": {
+      "chapter": "96",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "WCO HS Chapter 96 (Miscellaneous manufactured articles)",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Catch-all approximation mapped to Chapter 96."
+    }
+  }
+}

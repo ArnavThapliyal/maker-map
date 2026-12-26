@@ -1,0 +1,326 @@
+{
+  "effective_date": "2026-12-01",
+  "sources": [
+    {
+      "label": "World Bank WITS (UNCTAD TRAINS MFN Tariffs)",
+      "url": "https://wits.worldbank.org/"
+    },
+    {
+      "label": "WTO Tariff & Trade Data / World Tariff Profiles",
+      "url": "https://ttd.wto.org/"
+    },
+    {
+      "label": "USITC Harmonized Tariff Schedule",
+      "url": "https://hts.usitc.gov/"
+    },
+    {
+      "label": "GOV.UK Trade Tariff (UK Global Tariff)",
+      "url": "https://www.gov.uk/trade-tariff"
+    },
+    {
+      "label": "Japan Customs Tariff Schedule",
+      "url": "https://www.customs.go.jp/english/tariff/index.htm"
+    }
+  ],
+  "rates": {
+    "IN": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "CBIC India Customs Tariff / WTO World Tariff Profiles",
+        "url": "https://www.cbic.gov.in/"
+      },
+      "note": "Chapter-level MFN simple-average BCD approximations based on CBIC tariff schedules and WTO profiles (e.g., HS 04 honey is 60%, HS 95 toys 60% while sports goods are lower).",
+      "chapters": {
+        "04": 33.5,
+        "33": 20.0,
+        "34": 10.0,
+        "42": 10.0,
+        "44": 10.0,
+        "61": 15.0,
+        "62": 15.0,
+        "63": 15.0,
+        "69": 15.0,
+        "71": 15.0,
+        "94": 20.0,
+        "95": 35.0,
+        "96": 10.0
+      }
+    },
+    "US": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "USITC Harmonized Tariff Schedule / WTO World Tariff Profiles",
+        "url": "https://hts.usitc.gov/"
+      },
+      "note": "Chapter-level MFN Column 1 simple-average approximations (excludes country-specific Section 301/232 or reciprocal surcharges).",
+      "chapters": {
+        "04": 10.0,
+        "33": 1.5,
+        "34": 1.5,
+        "42": 8.0,
+        "44": 1.5,
+        "61": 12.5,
+        "62": 11.0,
+        "63": 8.0,
+        "69": 6.0,
+        "71": 4.5,
+        "94": 2.5,
+        "95": 0.5,
+        "96": 3.5
+      }
+    },
+    "GB": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "GOV.UK Trade Tariff (UK Global Tariff) / WTO World Tariff Profiles",
+        "url": "https://www.gov.uk/trade-tariff"
+      },
+      "note": "Chapter-level UK Global Tariff MFN simple-average approximations.",
+      "chapters": {
+        "04": 12.0,
+        "33": 2.0,
+        "34": 1.5,
+        "42": 4.0,
+        "44": 2.0,
+        "61": 10.0,
+        "62": 10.0,
+        "63": 9.0,
+        "69": 4.5,
+        "71": 1.0,
+        "94": 1.5,
+        "95": 0.5,
+        "96": 2.5
+      }
+    },
+    "DE": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "FR": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "NL": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "SE": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "IT": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "ES": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "EU Common Customs Tariff (TARIC) / WTO World Tariff Profiles",
+        "url": "https://ttd.wto.org/"
+      },
+      "note": "EU Common Customs Tariff chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 15.0,
+        "33": 2.5,
+        "34": 2.0,
+        "42": 4.5,
+        "44": 2.0,
+        "61": 11.5,
+        "62": 11.5,
+        "63": 9.5,
+        "69": 5.0,
+        "71": 1.5,
+        "94": 2.0,
+        "95": 1.5,
+        "96": 3.0
+      }
+    },
+    "CA": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "CBSA Customs Tariff / WTO World Tariff Profiles",
+        "url": "https://www.cbsa-asfc.gc.ca/trade-commerce/tariff-tarif/menu-eng.html"
+      },
+      "note": "Chapter-level MFN simple-average approximations (Chapter 04 natural honey is 0% while dairy TRQs raise the chapter average).",
+      "chapters": {
+        "04": 5.0,
+        "33": 3.5,
+        "34": 3.5,
+        "42": 7.0,
+        "44": 2.5,
+        "61": 16.0,
+        "62": 16.0,
+        "63": 14.0,
+        "69": 4.5,
+        "71": 4.0,
+        "94": 5.0,
+        "95": 2.0,
+        "96": 4.0
+      }
+    },
+    "AU": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Australian Border Force Working Tariff / WTO World Tariff Profiles",
+        "url": "https://www.abf.gov.au/importing-exporting-and-manufacturing/tariff-classification"
+      },
+      "note": "Chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 0.0,
+        "33": 2.0,
+        "34": 2.0,
+        "42": 4.0,
+        "44": 2.5,
+        "61": 5.0,
+        "62": 5.0,
+        "63": 5.0,
+        "69": 3.0,
+        "71": 2.0,
+        "94": 3.0,
+        "95": 1.0,
+        "96": 2.5
+      }
+    },
+    "JP": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Japan Customs Tariff Schedule / WTO World Tariff Profiles",
+        "url": "https://www.customs.go.jp/english/tariff/index.htm"
+      },
+      "note": "Chapter-level MFN simple-average approximations.",
+      "chapters": {
+        "04": 21.0,
+        "33": 0.5,
+        "34": 1.0,
+        "42": 10.0,
+        "44": 2.5,
+        "61": 9.5,
+        "62": 9.5,
+        "63": 6.0,
+        "69": 0.5,
+        "71": 3.5,
+        "94": 0.5,
+        "95": 0.5,
+        "96": 2.5
+      }
+    },
+    "SG": {
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Singapore Customs / WTO World Tariff Profiles",
+        "url": "https://www.customs.gov.sg/"
+      },
+      "note": "Singapore applies 0% MFN duty across all maker consumer chapters.",
+      "chapters": {
+        "04": 0.0,
+        "33": 0.0,
+        "34": 0.0,
+        "42": 0.0,
+        "44": 0.0,
+        "61": 0.0,
+        "62": 0.0,
+        "63": 0.0,
+        "69": 0.0,
+        "71": 0.0,
+        "94": 0.0,
+        "95": 0.0,
+        "96": 0.0
+      }
+    }
+  }
+}

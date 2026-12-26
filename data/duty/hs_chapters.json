@@ -1,0 +1,133 @@
+{
+  "effective_date": "2026-12-01",
+  "sources": [
+    {
+      "label": "datasets/harmonized-system (WCO HS Nomenclature)",
+      "url": "https://github.com/datasets/harmonized-system"
+    },
+    {
+      "label": "WCO Harmonized System 2022 Edition",
+      "url": "https://www.wcoomd.org/en/topics/nomenclature/instrument-and-tools/hs-nomenclature-2022-edition.aspx"
+    }
+  ],
+  "chapters": [
+    {
+      "chapter": "04",
+      "description": "Dairy produce; birds' eggs; natural honey; edible products of animal origin",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      },
+      "note": "Maker focus: natural honey (HS 0409); chapter average also reflects dairy tariff-rate quotas in some countries."
+    },
+    {
+      "chapter": "33",
+      "description": "Essential oils and resinoids; perfumery, cosmetic or toilet preparations",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "34",
+      "description": "Soap, organic surface-active agents, washing preparations, lubricating preparations, waxes and candles",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "42",
+      "description": "Articles of leather; saddlery and harness; travel goods, handbags and similar containers",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "44",
+      "description": "Wood and articles of wood; wood charcoal",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "61",
+      "description": "Articles of apparel and clothing accessories, knitted or crocheted",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "62",
+      "description": "Articles of apparel and clothing accessories, not knitted or crocheted",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "63",
+      "description": "Other made-up textile articles; sets; worn clothing and worn textile articles",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "69",
+      "description": "Ceramic products",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "71",
+      "description": "Natural or cultured pearls, precious or semi-precious stones, precious metals, imitation jewellery",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "94",
+      "description": "Furniture; bedding, mattresses, cushions and similar stuffed furnishings; luminaires and lighting fittings",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "95",
+      "description": "Toys, games and sports requisites; parts and accessories thereof",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    },
+    {
+      "chapter": "96",
+      "description": "Miscellaneous manufactured articles",
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "datasets/harmonized-system",
+        "url": "https://github.com/datasets/harmonized-system"
+      }
+    }
+  ]
+}

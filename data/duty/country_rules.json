@@ -1,0 +1,260 @@
+{
+  "effective_date": "2026-12-01",
+  "sources": [
+    {
+      "label": "Central Board of Indirect Taxes and Customs (CBIC India)",
+      "url": "https://www.cbic.gov.in/"
+    },
+    {
+      "label": "Federal Register / CBP (EO 14324 US De Minimis Suspension)",
+      "url": "https://www.federalregister.gov/"
+    },
+    {
+      "label": "GOV.UK Tax and customs for goods sent from abroad",
+      "url": "https://www.gov.uk/goods-sent-from-abroad/tax-and-duty"
+    },
+    {
+      "label": "European Commission Taxation and Customs Union",
+      "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+    },
+    {
+      "label": "Canada Border Services Agency (CBSA Postal Imports)",
+      "url": "https://www.cbsa-asfc.gc.ca/import/postal-postale/dtytx-drttx-eng.html"
+    },
+    {
+      "label": "Australian Border Force (GST and low-value goods)",
+      "url": "https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/gst-and-other-taxes"
+    },
+    {
+      "label": "Japan Customs (Personal/Postal Import Guidance)",
+      "url": "https://www.customs.go.jp/english/c-answer_e/imtsukan/1006_e.htm"
+    },
+    {
+      "label": "Singapore Customs (GST & Low-Value Goods)",
+      "url": "https://www.customs.gov.sg/businesses/valuation-duties-taxes-fees/goods-and-services-tax-gst/"
+    }
+  ],
+  "countries": {
+    "IN": {
+      "name": "India",
+      "currency": "INR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "IGST",
+      "tax_rate": 18.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 0.0,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "CBIC India Customs & IGST Import Rules",
+        "url": "https://www.cbic.gov.in/"
+      },
+      "note": "India has no general commercial de minimis. Standard 18% IGST is an approximation (actual GST slabs span 5%-28% by HSN). India also levies a 10% Social Welfare Surcharge on BCD and carrier FPO/courier clearance fees that vary by carrier."
+    },
+    "US": {
+      "name": "United States",
+      "currency": "USD",
+      "valuation_basis": "FOB",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "Federal import tax",
+      "tax_rate": 0.0,
+      "tax_applies_below_de_minimis": false,
+      "clearance_fee": 0.0,
+      "effective_date": "2025-08-29",
+      "source": {
+        "label": "Federal Register / Executive Order 14324 (Section 321 suspension)",
+        "url": "https://www.federalregister.gov/"
+      },
+      "note": "The US suspended the $800 Section 321 duty-free de minimis globally effective 2025-08-29. There is no federal VAT/GST, though state sales tax and carrier customs brokerage or CBP Merchandise Processing Fees may apply."
+    },
+    "GB": {
+      "name": "United Kingdom",
+      "currency": "GBP",
+      "valuation_basis": "FOB",
+      "de_minimis_duty": 135.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT",
+      "tax_rate": 20.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 8.0,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "GOV.UK Tax and customs for goods sent from abroad",
+        "url": "https://www.gov.uk/goods-sent-from-abroad/tax-and-duty"
+      },
+      "note": "Customs duty exempt at or below GBP 135 (FOB); 20% UK VAT applies from GBP 0 (often collected at checkout <= GBP 135; in practice UK import VAT also includes shipping). Royal Mail GBP 8 clearance fee approximated."
+    },
+    "DE": {
+      "name": "Germany",
+      "currency": "EUR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "Import VAT (EUSt)",
+      "tax_rate": 19.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 6.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
+        "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/line transitional duty may apply for consignments <= EUR 150 instead of standard MFN. Deutsche Post EUR 6 Auslagepauschale approximated (waived if VAT prepaid via IOSS)."
+    },
+    "FR": {
+      "name": "France",
+      "currency": "EUR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT (TVA)",
+      "tax_rate": 20.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 2.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
+        "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. La Poste EUR 2 Taxe Petit Colis approximated; additional carrier clearance fees apply if VAT is not prepaid via IOSS."
+    },
+    "NL": {
+      "name": "Netherlands",
+      "currency": "EUR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT (BTW)",
+      "tax_rate": 21.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 10.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "PostNL Customs Clearance Costs & EC Customs Union",
+        "url": "https://www.postnl.nl/en/receiving/parcels/customs-clearance-costs/"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. PostNL clearance fee approximated at EUR 10 (EUR 10 under EUR 150; EUR 16 at or above EUR 150)."
+    },
+    "SE": {
+      "name": "Sweden",
+      "currency": "SEK",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT (Moms)",
+      "tax_rate": 25.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 100.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "Tullverket & PostNord Sweden Import Rules",
+        "url": "https://www.tullverket.se/en"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. PostNord Sweden import declaration fee approximated at SEK 100."
+    },
+    "IT": {
+      "name": "Italy",
+      "currency": "EUR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT (IVA)",
+      "tax_rate": 22.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 5.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
+        "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. Poste Italiane / courier clearance fee approximated at EUR 5."
+    },
+    "ES": {
+      "name": "Spain",
+      "currency": "EUR",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "VAT (IVA)",
+      "tax_rate": 21.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 5.0,
+      "effective_date": "2026-07-01",
+      "source": {
+        "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
+        "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+      },
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. Correos / courier handling fee approximated at EUR 5."
+    },
+    "CA": {
+      "name": "Canada",
+      "currency": "CAD",
+      "valuation_basis": "FOB",
+      "de_minimis_duty": 20.0,
+      "de_minimis_tax": 20.0,
+      "tax_name": "GST",
+      "tax_rate": 5.0,
+      "tax_applies_below_de_minimis": false,
+      "clearance_fee": 9.95,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "CBSA Postal Imports & Canada Post Handling Fee",
+        "url": "https://www.cbsa-asfc.gc.ca/import/postal-postale/dtytx-drttx-eng.html"
+      },
+      "note": "Uses general postal de minimis of CAD 20 (express courier shipments from US/MX have higher CUSMA thresholds: CAD 150 duty / CAD 40 tax). Uses 5% federal GST; provincial PST/HST (up to 15% total) is not included. Canada Post CAD 9.95 fee applies when taxable."
+    },
+    "AU": {
+      "name": "Australia",
+      "currency": "AUD",
+      "valuation_basis": "FOB",
+      "de_minimis_duty": 1000.0,
+      "de_minimis_tax": 0.0,
+      "tax_name": "GST",
+      "tax_rate": 10.0,
+      "tax_applies_below_de_minimis": true,
+      "clearance_fee": 0.0,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Australian Border Force (GST and Other Taxes)",
+        "url": "https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/gst-and-other-taxes"
+      },
+      "note": "Duty exempt at or below AUD 1,000 (FOB); 10% GST applies from AUD 0 (typically collected at checkout <= AUD 1,000; in practice GST base includes shipping). Formal Import Processing Charges apply above AUD 1,000."
+    },
+    "JP": {
+      "name": "Japan",
+      "currency": "JPY",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 10000.0,
+      "de_minimis_tax": 10000.0,
+      "tax_name": "Consumption Tax",
+      "tax_rate": 10.0,
+      "tax_applies_below_de_minimis": false,
+      "clearance_fee": 200.0,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Japan Customs (1006 Tax Exemption Threshold)",
+        "url": "https://www.customs.go.jp/english/c-answer_e/imtsukan/1006_e.htm"
+      },
+      "note": "Exempt from duty and 10% consumption tax at or below JPY 10,000 customs value (personal imports often valued at 60% of retail; leather goods and knitwear may be excluded from de minimis). Japan Post JPY 200 presentation fee approximated."
+    },
+    "SG": {
+      "name": "Singapore",
+      "currency": "SGD",
+      "valuation_basis": "CIF",
+      "de_minimis_duty": 0.0,
+      "de_minimis_tax": 400.0,
+      "tax_name": "GST",
+      "tax_rate": 9.0,
+      "tax_applies_below_de_minimis": false,
+      "clearance_fee": 0.0,
+      "effective_date": "2026-12-01",
+      "source": {
+        "label": "Singapore Customs (GST & Low-Value Goods)",
+        "url": "https://www.customs.gov.sg/businesses/valuation-duties-taxes-fees/goods-and-services-tax-gst/"
+      },
+      "note": "Free port (0% customs duty on general maker categories). SGD 400 border GST relief for air/post imports; note that GST-registered overseas vendors collect 9% GST at checkout even <= SGD 400."
+    }
+  }
+}
