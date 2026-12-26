@@ -6,3 +6,52 @@ services:
     volumes:
       - ./var:/app/var
       - ./data:/app/data:ro
+    healthcheck:
+      # The slim Python image has no curl; the standard library is enough.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+
+  web:
+    build: ./web
+    ports:
+      - "5173:5173"
+    environment:
+      # Read by the browser, so it is the host's address for the API, not the service name.
+      VITE_API_URL: http://localhost:8000
+    depends_on:
+      api:
+        condition: service_healthy
+
+  worker:
+    build: ./worker
+    volumes:
+      - ./data:/app/data:ro
+    environment:
+      MAKER_MAP_API: http://api:8000
+      SEARXNG_URL: http://searxng:8080
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:1234/v1}
+      # Empty means no-LLM mode: drafts are built from structured data only.
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+    extra_hosts:
+      # Lets the container reach LM Studio on the host on Linux too; Docker Desktop already resolves it.
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_healthy
+      searxng:
+        condition: service_started
+    # SIGTERM lets the current job finish; a slow site fetch plus an LLM call can take most of a minute.
+    stop_grace_period: 60s
+
+  searxng:
+    image: searxng/searxng:2026.12.25-9d6818d9a
+    volumes:
+      - ./worker/searxng/settings.yml:/etc/searxng/settings.yml:ro
+    environment:
+      # Overrides server.secret_key in settings.yml; set SEARXNG_SECRET in your shell or a .env file.
+      SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-maker-map-placeholder}

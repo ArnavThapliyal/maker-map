@@ -45,4 +45,4 @@ docker build -t maker-map-web .
 docker run --rm -p 5173:5173 maker-map-web
 ```
 
-With the API running on port 8000 (see [api/README.md](../api/README.md)) the dashboard is at http://localhost:5173.
+With the API running on port 8000 (see [api/README.md](../api/README.md)) the dashboard is at http://localhost:5173. From the repo root, `docker compose up --build` runs it together with the API, worker and SearXNG, and starts it once the API is healthy.

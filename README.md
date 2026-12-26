@@ -4,7 +4,7 @@ A local-first, self-hosted discovery engine for small sellers and makers: solo w
 
 maker-map indexes the **people and stores**, not their products. A record holds a seller's bio, socials, website, city, shipping scope and a short summary of what they offer (categories, formats, sizes, price tier). You click out to their site to browse and buy.
 
-> Status: **Stage 1**. The local API and database work; the dashboard arrives in Stage 2. See [docs/roadmap.md](docs/roadmap.md).
+> Status: **Stage 3**. The API, dashboard and collector worker run together under Docker Compose. Natural-language search and the duty estimator come in Stage 4. See [docs/roadmap.md](docs/roadmap.md).
 
 ## What it is for
 
@@ -42,19 +42,25 @@ Details are in [docs/architecture.md](docs/architecture.md).
 
 ### Quick start
 
-The API runs today; the dashboard comes in Stage 2.
-
 ```sh
-docker compose up --build api
+docker compose up --build
 docker compose exec api uv run --no-sync python -m maker_map_api.load /app/data/schema/examples/maker.json
-curl 'http://localhost:8000/entities?q=oak'
 ```
 
-API docs are at http://localhost:8000/docs. For a local run without Docker, and for tests, see [api/README.md](api/README.md).
+This starts four services: `api` on http://localhost:8000 (docs at http://localhost:8000/docs), the dashboard on http://localhost:5173, the collector `worker`, and `searxng`, which only the worker can reach. Paste a handle or URL on the Quick-Add page; the worker's draft appears there for you to approve. The API creates its SQLite file in `var/` on first start. For running each part without Docker, and for tests, see [api/README.md](api/README.md), [web/README.md](web/README.md) and [worker/README.md](worker/README.md).
+
+Compose reads these variables from your shell or from a `.env` file next to `docker-compose.yml`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `LLM_BASE_URL` | `http://host.docker.internal:1234/v1` | OpenAI-compatible endpoint the worker uses for extraction |
+| `LLM_MODEL` | empty | Model name; empty runs the worker without an LLM, from structured data only |
+| `LLM_API_KEY` | empty | Bearer token for hosted endpoints |
+| `SEARXNG_SECRET` | the placeholder in `worker/searxng/settings.yml` | SearXNG's secret key; set it to the output of `openssl rand -hex 32` |
 
 ### Bring your own LLM
 
-The plan is for any OpenAI-compatible endpoint to work: OpenAI, OpenRouter, or a local model in [LM Studio](https://lmstudio.ai). From inside Docker, LM Studio is reached at `http://host.docker.internal:1234/v1`. You'll configure the endpoint, key and model locally, and your key stays on your machine.
+The worker works with any OpenAI-compatible endpoint: OpenAI, OpenRouter, or a local model in [LM Studio](https://lmstudio.ai). For LM Studio, start its server on port 1234, load a model, and run `LLM_MODEL=<model id> docker compose up -d worker`; the container reaches the host at `host.docker.internal`. Your key stays on your machine.
 
 ## Demo
 

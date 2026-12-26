@@ -15,15 +15,18 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 
 ## Compose services
 
-`docker-compose.yml` currently defines only `api`. The full layout, with services added in Stages 2–3:
+`docker-compose.yml` defines four services; `docker compose up --build` starts them all:
 
 ```
-web      React/Vite dashboard        host :5173  → api
-api      FastAPI                     host :8000  → sqlite volume, LLM endpoint
-worker   collector (Playwright img)  no ports    → claims jobs from api; calls searxng, LLM
-searxng  SearXNG                     internal :8080 only
-volume   ./var  (maker-map.db)       mounted into api only
+web      React/Vite dev server       host :5173  → api at http://localhost:8000 (called from the browser)
+api      FastAPI                     host :8000  → ./var (maker-map.db) read-write, ./data read-only
+worker   collector (Playwright img)  no ports    → api at http://api:8000, searxng, LLM; ./data read-only
+searxng  SearXNG (pinned tag)        internal :8080 only; worker/searxng/settings.yml read-only
 ```
+
+- `api` has a health check on `GET /health` (a Python one-liner, as the slim image has no curl); `web` and `worker` start once it is healthy.
+- `worker` gets `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` from the shell or a `.env` file, maps `host.docker.internal` to the host gateway so LM Studio on the host is reachable on Linux too, and has 60 seconds to finish its current job on `docker compose stop`.
+- `searxng` takes its secret key from `SEARXNG_SECRET`, which overrides `server.secret_key` in the mounted settings file.
 
 Only `api` opens the SQLite file; the worker reads and writes through the HTTP endpoints below, so there is one writer and one place that validates records. The LLM is reached through `host.docker.internal` (LM Studio on the host) or over the internet (hosted APIs).
 

@@ -64,9 +64,11 @@ docker build -t maker-map-worker worker
 
 The container needs the repo's `data/` folder mounted read-only at `/app/data` for the schema.
 
+With Docker Compose, from the repo root, `docker compose up --build` runs the worker next to the API and SearXNG with that mount and `MAKER_MAP_API=http://api:8000`. `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` come from your shell or a `.env` file; with `LLM_MODEL` empty the worker logs `llm=off (structured data only)` at start. Follow its jobs with `docker compose logs -f worker`.
+
 ## SearXNG
 
-`searxng/settings.yml` enables the `json` output format and turns the rate limiter off, for an instance reachable only by the worker. Replace `server.secret_key` with a random value before running it, for example the output of `openssl rand -hex 32`.
+`searxng/settings.yml` enables the `json` output format and turns the rate limiter off, for an instance reachable only by the worker. Compose mounts it read-only and passes `SEARXNG_SECRET`, which overrides `server.secret_key`; set it to a random value, for example the output of `openssl rand -hex 32`. When you run SearXNG another way, replace `server.secret_key` in the file instead.
 
 ## Test
 
