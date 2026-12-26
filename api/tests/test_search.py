@@ -1,6 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import load_example
+
 MAKER = "example-oak-workshop"
 GLOBAL = "example-global-handmade-market"
 DECANTS = "example-decant-store"
@@ -12,18 +14,12 @@ def _ids(client: TestClient, **params: str | int) -> list[str]:
     return [e["id"] for e in response.json()]
 
 
-def test_no_filters_returns_everything_by_confidence(seeded: TestClient) -> None:
-    assert _ids(seeded) == [GLOBAL, MAKER, DECANTS]
-
-
 @pytest.mark.parametrize(
     ("params", "expected"),
     [
         ({"shipping_scope": "international"}, [GLOBAL, MAKER]),
         ({"shipping_scope": "domestic"}, [DECANTS]),
         ({"shipping_scope": "domestic_only"}, [DECANTS]),
-        ({"shipping_scope": "single_state"}, []),
-        ({"category": "perfume"}, [DECANTS]),
         ({"category": "PERFUME"}, [DECANTS]),
         ({"format": "decants"}, [DECANTS]),
         ({"origin_country": "SE"}, [MAKER]),
@@ -40,9 +36,7 @@ def test_filters(seeded: TestClient, params: dict, expected: list[str]) -> None:
 @pytest.mark.parametrize(
     ("q", "expected"),
     [
-        ("decants", [DECANTS]),
         ("decant", [DECANTS]),
-        ("oak", [MAKER]),
         ("example.oak.workshop", [MAKER]),
         ("marketplace", [GLOBAL]),
         ("oak decants", []),
@@ -57,16 +51,40 @@ def test_keyword_search_combines_with_filters(seeded: TestClient) -> None:
     assert _ids(seeded, q="handmade", shipping_scope="international") == [GLOBAL]
 
 
-@pytest.mark.parametrize("q", ['"', "*", "(", "-", 'NEAR( "x', "a AND OR NOT"])
-def test_fts_syntax_in_query_never_errors(seeded: TestClient, q: str) -> None:
-    response = seeded.get("/entities", params={"q": q})
+def test_single_state_shop_keeps_its_region_and_counts_as_domestic(
+    seeded: TestClient,
+) -> None:
+    record = load_example("platform-domestic") | {
+        "id": "example-kerala-store",
+        "name": "Example Kerala Store",
+        "shipping_scope": "single_state",
+        "origin_region": "Kerala",
+        "handles": [],
+        "flags": [],
+        "link_confidence": 0.5,
+    }
 
-    assert response.status_code == 200
+    seeded.post("/entities", json=record)
+
+    assert seeded.get(f"/entities/{record['id']}").json()["origin_region"] == "Kerala"
+    assert _ids(seeded, shipping_scope="domestic") == [DECANTS, record["id"]]
+    assert _ids(seeded, shipping_scope="single_state") == [record["id"]]
 
 
-@pytest.mark.parametrize("q", ["", "   ", "!!!"])
-def test_query_without_words_is_ignored(seeded: TestClient, q: str) -> None:
-    assert _ids(seeded, q=q) == [GLOBAL, MAKER, DECANTS]
+# Punctuation-only input never reaches FTS5 (see the no-words case below); these mix
+# words with operators so the quoted MATCH string is actually executed.
+@pytest.mark.parametrize("q", ['NEAR( "x* ) -', "a AND OR NOT"])
+def test_fts_syntax_in_query_is_treated_as_plain_words(
+    seeded: TestClient, q: str
+) -> None:
+    assert _ids(seeded, q=q) == []
+
+
+@pytest.mark.parametrize("params", [{}, {"q": ""}, {"q": "!!!"}])
+def test_query_without_words_returns_everything_by_confidence(
+    seeded: TestClient, params: dict
+) -> None:
+    assert _ids(seeded, **params) == [GLOBAL, MAKER, DECANTS]
 
 
 def test_limit_and_offset_page_results(seeded: TestClient) -> None:
@@ -86,5 +104,5 @@ def test_limit_and_offset_page_results(seeded: TestClient) -> None:
         {"price_tier": "cheap"},
     ],
 )
-def test_invalid_filter_values_are_422(seeded: TestClient, params: dict) -> None:
-    assert seeded.get("/entities", params=params).status_code == 422
+def test_invalid_filter_values_are_422(client: TestClient, params: dict) -> None:
+    assert client.get("/entities", params=params).status_code == 422

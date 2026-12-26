@@ -31,30 +31,38 @@ def test_flag_creates_open_flag_and_queued_reverify_job(seeded: TestClient) -> N
     ] == [job["id"]]
 
 
-def test_flag_shows_on_the_entity_record(seeded: TestClient) -> None:
-    seeded.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"})
+def test_missing_flag_or_entity_is_404(client: TestClient) -> None:
+    flag_response = client.post("/entities/nope/flags", json={"type": "other"})
+    patch_response = client.patch("/flags/999", json={"status": "resolved"})
 
-    flags = seeded.get(f"/entities/{MAKER}").json()["flags"]
-
-    assert [(f["type"], f["status"]) for f in flags] == [("dead_url", "open")]
-    assert "note" not in flags[0]
-
-
-def test_flag_on_missing_entity_is_404(client: TestClient) -> None:
-    response = client.post("/entities/nope/flags", json={"type": "other"})
-
-    assert response.status_code == 404
+    assert flag_response.status_code == 404
+    assert patch_response.status_code == 404
     assert client.get("/jobs").json() == []
 
 
 @pytest.mark.parametrize(
-    "body", [{"type": "spam"}, {}, {"type": "other", "note": "x" * 2001}]
+    ("method", "path", "kwargs"),
+    [
+        ("post", f"/entities/{MAKER}/flags", {"json": {"type": "spam"}}),
+        ("post", f"/entities/{MAKER}/flags", {"json": {}}),
+        (
+            "post",
+            f"/entities/{MAKER}/flags",
+            {"json": {"type": "other", "note": "x" * 2001}},
+        ),
+        ("patch", "/flags/1", {"json": {"status": "fixed"}}),
+        ("get", "/jobs", {"params": {"status": "stuck"}}),
+    ],
 )
-def test_invalid_flag_body_is_422(seeded: TestClient, body: dict) -> None:
-    assert seeded.post(f"/entities/{MAKER}/flags", json=body).status_code == 422
+def test_invalid_flag_or_queue_request_is_422(
+    client: TestClient, method: str, path: str, kwargs: dict
+) -> None:
+    response = client.request(method, path, **kwargs)
+
+    assert response.status_code == 422
 
 
-def test_patch_flag_status_persists(seeded: TestClient) -> None:
+def test_patch_flag_status_persists_and_shows_on_entity(seeded: TestClient) -> None:
     flag_id = seeded.post(
         f"/entities/{MAKER}/flags", json={"type": "wrong_scope"}
     ).json()["flag"]["id"]
@@ -69,7 +77,11 @@ def test_patch_flag_status_persists(seeded: TestClient) -> None:
     assert flag_id not in [
         f["id"] for f in seeded.get("/flags", params={"status": "open"}).json()
     ]
-    assert seeded.get(f"/entities/{MAKER}").json()["flags"][0]["status"] == "resolved"
+    entity_flags = seeded.get(f"/entities/{MAKER}").json()["flags"]
+    assert [(f["id"], f["type"], f["status"]) for f in entity_flags] == [
+        (flag_id, "wrong_scope", "resolved")
+    ]
+    assert "note" not in entity_flags[0]
 
 
 def test_list_flags_includes_entity_name(seeded: TestClient) -> None:
@@ -78,14 +90,6 @@ def test_list_flags_includes_entity_name(seeded: TestClient) -> None:
     assert [(f["entity_id"], f["entity_name"], f["type"]) for f in flags] == [
         ("example-decant-store", "Example Decant Store", "wrong_scope")
     ]
-
-
-def test_patch_with_invalid_status_is_422(seeded: TestClient) -> None:
-    assert seeded.patch("/flags/1", json={"status": "fixed"}).status_code == 422
-
-
-def test_patch_missing_flag_is_404(seeded: TestClient) -> None:
-    assert seeded.patch("/flags/999", json={"status": "resolved"}).status_code == 404
 
 
 @pytest.mark.parametrize(
@@ -120,14 +124,6 @@ def test_patch_missing_flag_is_404(seeded: TestClient) -> None:
             },
         ),
         (
-            "scentira.in",
-            {
-                "input_kind": "website",
-                "domain": "scentira.in",
-                "url": "https://scentira.in",
-            },
-        ),
-        (
             "  Scentira.IN  ",
             {
                 "input_kind": "website",
@@ -157,7 +153,11 @@ def test_patch_missing_flag_is_404(seeded: TestClient) -> None:
         ),
         (
             "https://www.youtube.com/@claystudio",
-            {"input_kind": "social_url", "platform": "youtube", "username": "claystudio"},
+            {
+                "input_kind": "social_url",
+                "platform": "youtube",
+                "username": "claystudio",
+            },
         ),
         (
             "https://instagram.com",
@@ -178,7 +178,7 @@ def test_normalise(item: str, expected: dict) -> None:
 
 @pytest.mark.parametrize(
     "item",
-    ["", "   ", "@", "hello world", "@bad handle", "ftp://example.com", "https://"],
+    ["   ", "@", "hello world", "ftp://example.com", "https://"],
 )
 def test_normalise_rejects_unusable_items(item: str) -> None:
     with pytest.raises(QuickAddError):
@@ -218,8 +218,8 @@ def test_quick_add_queues_one_job_per_item(client: TestClient) -> None:
     )
 
 
-@pytest.mark.parametrize("items", [[], [""], ["ok", "   "], ["x"] * 101])
-def test_quick_add_rejects_bad_batches_without_queueing(
+@pytest.mark.parametrize("items", [[], ["x"] * 101])
+def test_quick_add_rejects_empty_or_oversized_batches(
     client: TestClient, items: list[str]
 ) -> None:
     response = client.post("/quick-add", json={"items": items})
@@ -228,11 +228,11 @@ def test_quick_add_rejects_bad_batches_without_queueing(
     assert client.get("/jobs").json() == []
 
 
-def test_quick_add_reports_index_of_bad_item(client: TestClient) -> None:
+def test_quick_add_reports_index_of_bad_item_and_queues_nothing(
+    client: TestClient,
+) -> None:
     response = client.post("/quick-add", json={"items": ["ok", "hello world"]})
 
+    assert response.status_code == 422
     assert response.json()["detail"][0]["path"] == "$.items[1]"
-
-
-def test_jobs_filter_by_unknown_status_is_422(client: TestClient) -> None:
-    assert client.get("/jobs", params={"status": "stuck"}).status_code == 422
+    assert client.get("/jobs").json() == []

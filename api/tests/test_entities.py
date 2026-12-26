@@ -6,12 +6,13 @@ from fastapi.testclient import TestClient
 
 from conftest import canonical, load_example
 
-EXAMPLES = ("maker", "platform-international", "platform-domestic")
 
-
-@pytest.mark.parametrize("name", EXAMPLES)
-def test_example_round_trips_through_post_and_get(
-    client: TestClient, name: str
+@pytest.mark.parametrize(
+    ("name", "flag_ids"),
+    [("maker", []), ("platform-international", []), ("platform-domestic", [1])],
+)
+def test_example_round_trips_and_stored_flags_get_database_ids(
+    client: TestClient, name: str, flag_ids: list[int]
 ) -> None:
     record = load_example(name)
 
@@ -19,67 +20,72 @@ def test_example_round_trips_through_post_and_get(
     fetched = client.get(f"/entities/{record['id']}")
 
     assert created.status_code == 201
+    assert [f["id"] for f in created.json()["flags"]] == flag_ids
     assert fetched.status_code == 200
     assert _without_flag_ids(fetched.json()) == canonical(record)
 
 
-def test_stored_flags_get_database_ids(client: TestClient) -> None:
-    record = load_example("platform-domestic")
+def test_minimal_record_with_city_only_location_round_trips(
+    client: TestClient,
+) -> None:
+    record = load_example("maker")
+    for optional in (
+        "offering_summary",
+        "price_tier",
+        "bio",
+        "website",
+        "link_confidence",
+    ):
+        del record[optional]
+    record["location"] = {"city": "Umeå"}
 
-    body = client.post("/entities", json=record).json()
+    client.post("/entities", json=record)
+    fetched = client.get(f"/entities/{record['id']}")
 
-    assert [f["id"] for f in body["flags"]] == [1]
+    assert fetched.json() == canonical(record)
+
+
+def _maker_without_sources() -> dict:
+    record = load_example("maker")
+    del record["sources"]
+    return record
 
 
 @pytest.mark.parametrize(
-    ("change", "path", "message_part"),
+    ("body", "path", "message_part"),
     [
-        ({"shipping_scope": "worldwide"}, "$.shipping_scope", "is not one of"),
-        ({"origin_country": "india"}, "$.origin_country", "does not match"),
-        ({"website": "not a uri"}, "$.website", "is not a 'uri'"),
         (
-            {"shipping_scope": "single_state"},
+            load_example("maker") | {"shipping_scope": "worldwide"},
+            "$.shipping_scope",
+            "is not one of",
+        ),
+        (
+            load_example("maker") | {"origin_country": "india"},
+            "$.origin_country",
+            "does not match",
+        ),
+        (
+            load_example("maker") | {"website": "not a uri"},
+            "$.website",
+            "is not a 'uri'",
+        ),
+        (
+            load_example("maker") | {"shipping_scope": "single_state"},
             "$",
             "'origin_region' is a required property",
         ),
+        (_maker_without_sources(), "$", "'sources' is a required property"),
+        (["not", "an", "object"], "$", "is not of type 'object'"),
     ],
 )
-def test_invalid_record_is_rejected_with_path(
-    client: TestClient, change: dict, path: str, message_part: str
+def test_invalid_record_is_rejected_with_path_and_not_stored(
+    client: TestClient, body: dict | list, path: str, message_part: str
 ) -> None:
-    record = load_example("maker") | change
-
-    response = client.post("/entities", json=record)
+    response = client.post("/entities", json=body)
 
     assert response.status_code == 422
-    assert {"path": path, "message": _message(response, path)} in response.json()[
-        "detail"
-    ]
     assert message_part in _message(response, path)
-
-
-def test_record_without_sources_is_rejected(client: TestClient) -> None:
-    record = load_example("maker")
-    del record["sources"]
-
-    response = client.post("/entities", json=record)
-
-    assert response.status_code == 422
-    assert _message(response, "$") == "'sources' is a required property"
-
-
-def test_non_object_body_is_rejected(client: TestClient) -> None:
-    response = client.post("/entities", json=["not", "an", "object"])
-
-    assert response.status_code == 422
-
-
-def test_rejected_record_is_not_stored(client: TestClient) -> None:
-    record = load_example("maker") | {"shipping_scope": "worldwide"}
-
-    client.post("/entities", json=record)
-
-    assert client.get(f"/entities/{record['id']}").status_code == 404
+    assert client.get("/entities").json() == []
 
 
 def test_duplicate_id_conflicts(seeded: TestClient) -> None:
@@ -99,19 +105,25 @@ def test_handle_owned_by_another_entity_conflicts_and_rolls_back(
     assert seeded.get("/entities/copycat").status_code == 404
 
 
-@pytest.mark.parametrize("method", ["get", "delete"])
-def test_missing_entity_is_404(client: TestClient, method: str) -> None:
-    response = getattr(client, method)("/entities/nope")
-
-    assert response.status_code == 404
-
-
-def test_put_missing_entity_is_404(client: TestClient) -> None:
+def test_missing_entity_is_404(client: TestClient) -> None:
     record = load_example("maker")
 
-    response = client.put(f"/entities/{record['id']}", json=record)
+    assert client.get(f"/entities/{record['id']}").status_code == 404
+    assert client.put(f"/entities/{record['id']}", json=record).status_code == 404
+    assert client.delete(f"/entities/{record['id']}").status_code == 404
 
-    assert response.status_code == 404
+
+def test_put_with_handle_owned_by_another_entity_is_409(seeded: TestClient) -> None:
+    record = load_example("platform-domestic")
+    record["handles"] = load_example("maker")["handles"]
+
+    response = seeded.put(f"/entities/{record['id']}", json=record)
+
+    assert response.status_code == 409
+    assert (
+        seeded.get(f"/entities/{record['id']}").json()["handles"]
+        == (load_example("platform-domestic")["handles"])
+    )
 
 
 def test_put_replaces_fields_and_refreshes_search(seeded: TestClient) -> None:

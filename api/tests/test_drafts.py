@@ -27,24 +27,20 @@ def flag_status(client: TestClient, flag_id: int) -> str:
     return next(f["status"] for f in client.get("/flags").json() if f["id"] == flag_id)
 
 
-def test_approving_new_draft_creates_entity(client: TestClient) -> None:
+def test_new_draft_is_published_only_when_approved(client: TestClient) -> None:
     queue_one(client)
     draft = submit(client, new_maker())
+    search_before = client.get("/entities", params={"q": "New Maker"}).json()
+    fetch_before = client.get("/entities/example-new-maker")
 
     response = client.post(f"/drafts/{draft['id']}/approve")
 
+    assert search_before == []
+    assert fetch_before.status_code == 404
     assert response.status_code == 200
     assert response.json()["id"] == "example-new-maker"
     assert client.get("/entities/example-new-maker").json()["name"] == "New Maker"
     assert client.get(f"/drafts/{draft['id']}").json()["draft"]["status"] == "approved"
-
-
-def test_draft_is_not_searchable_before_approval(client: TestClient) -> None:
-    queue_one(client)
-    submit(client, new_maker())
-
-    assert client.get("/entities", params={"q": "New Maker"}).json() == []
-    assert client.get("/entities/example-new-maker").status_code == 404
 
 
 def test_reverify_draft_targets_flagged_entity_and_shows_current(
@@ -62,34 +58,21 @@ def test_reverify_draft_targets_flagged_entity_and_shows_current(
     assert detail["current"]["bio"] != "Rechecked bio."
 
 
-def test_approving_reverify_draft_replaces_entity_and_resolves_flag(
+def test_approving_reverify_draft_replaces_entity_and_keeps_resolved_flag(
     seeded: TestClient,
 ) -> None:
     draft_record = load_example("maker")
     draft_record["bio"] = "Rechecked bio."
-    draft_record.pop("flags", None)
+    # An empty flags list in the draft must not wipe the entity's own flags.
+    draft_record["flags"] = []
     flag_id, draft = flag_and_submit(seeded, draft_record)
 
     seeded.post(f"/drafts/{draft['id']}/approve")
 
     entity = seeded.get(f"/entities/{MAKER}").json()
     assert entity["bio"] == "Rechecked bio."
-    assert flag_id in [f["id"] for f in entity["flags"]]
+    assert [(f["id"], f["status"]) for f in entity["flags"]] == [(flag_id, "resolved")]
     assert flag_status(seeded, flag_id) == "resolved"
-
-
-def test_approve_keeps_existing_flags_even_if_draft_has_flags(
-    seeded: TestClient,
-) -> None:
-    draft_record = load_example("maker")
-    draft_record["flags"] = []
-    flag_id, draft = flag_and_submit(seeded, draft_record)
-
-    seeded.post(f"/drafts/{draft['id']}/approve")
-
-    assert flag_id in [
-        f["id"] for f in seeded.get(f"/entities/{MAKER}").json()["flags"]
-    ]
 
 
 def test_quick_add_draft_matching_existing_handle_targets_that_entity(
@@ -120,6 +103,36 @@ def test_quick_add_draft_matching_existing_website_targets_that_entity(
     draft = submit(seeded, record)
 
     assert draft["target_entity_id"] == MAKER
+
+
+def test_quick_add_draft_reusing_an_existing_id_targets_that_entity(
+    seeded: TestClient,
+) -> None:
+    record = new_maker()
+    record["id"] = MAKER
+    queue_one(seeded)
+
+    draft = submit(seeded, record)
+
+    assert draft["target_entity_id"] == MAKER
+
+
+def test_approving_new_draft_whose_id_was_taken_after_submission_is_409(
+    client: TestClient,
+) -> None:
+    queue_one(client)
+    draft = submit(client, new_maker())
+    published = new_maker() | {"name": "Published Meanwhile"}
+    client.post("/entities", json=published)
+
+    response = client.post(f"/drafts/{draft['id']}/approve")
+
+    assert draft["target_entity_id"] is None
+    assert response.status_code == 409
+    assert client.get(f"/drafts/{draft['id']}").json()["draft"]["status"] == "pending"
+    assert client.get("/entities/example-new-maker").json()["name"] == (
+        "Published Meanwhile"
+    )
 
 
 def test_rejecting_draft_reopens_flag_and_leaves_entity(seeded: TestClient) -> None:

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -36,27 +37,22 @@ def test_claim_on_empty_queue_is_204(client: TestClient) -> None:
     assert response.content == b""
 
 
-def test_claim_marks_job_running_for_that_worker(client: TestClient) -> None:
+def test_a_queued_job_is_leased_to_exactly_one_worker(client: TestClient) -> None:
     job_id = queue_one(client)
-
-    job = claim(client).json()
-
-    assert (job["id"], job["status"], job["attempts"], job["claimed_by"]) == (
-        job_id,
-        "running",
-        1,
-        WORKER,
-    )
-    assert job["lease_expires_at"] is not None
-
-
-def test_a_job_is_claimed_only_once(client: TestClient) -> None:
-    queue_one(client)
 
     first = claim(client, "worker-a")
     second = claim(client, "worker-b")
 
     assert first.status_code == 200
+    job = first.json()
+    assert (job["id"], job["status"], job["attempts"], job["claimed_by"]) == (
+        job_id,
+        "running",
+        1,
+        "worker-a",
+    )
+    lease = datetime.fromisoformat(job["lease_expires_at"])
+    assert lease - datetime.fromisoformat(job["updated_at"]) == timedelta(minutes=10)
     assert second.status_code == 204
 
 
@@ -83,7 +79,7 @@ def test_claiming_reverify_moves_flag_to_rechecking(seeded: TestClient) -> None:
     ]
 
 
-def test_expired_lease_is_reclaimed_by_another_worker(
+def test_job_is_reclaimable_only_after_its_lease_expires(
     client: TestClient, db_path: Path
 ) -> None:
     job_id = queue_one(client)
@@ -91,30 +87,23 @@ def test_expired_lease_is_reclaimed_by_another_worker(
     try:
         repository.claim_job(conn, "worker-a", None, now=lambda: "2026-01-01T00:00:00Z")
 
-        job = repository.claim_job(
+        before_expiry = repository.claim_job(
+            conn, "worker-b", None, now=lambda: "2026-01-01T00:09:59Z"
+        )
+        after_expiry = repository.claim_job(
             conn, "worker-b", None, now=lambda: "2026-01-01T00:10:01Z"
         )
     finally:
         conn.close()
 
-    assert job is not None
-    assert (job["id"], job["claimed_by"], job["attempts"]) == (job_id, "worker-b", 2)
-    assert job["lease_expires_at"] == "2026-01-01T00:20:01Z"
-
-
-def test_lease_still_valid_is_not_reclaimed(client: TestClient, db_path: Path) -> None:
-    queue_one(client)
-    conn = db.connect(db_path)
-    try:
-        repository.claim_job(conn, "worker-a", None, now=lambda: "2026-01-01T00:00:00Z")
-
-        job = repository.claim_job(
-            conn, "worker-b", None, now=lambda: "2026-01-01T00:09:59Z"
-        )
-    finally:
-        conn.close()
-
-    assert job is None
+    assert before_expiry is None
+    assert after_expiry is not None
+    assert (
+        after_expiry["id"],
+        after_expiry["claimed_by"],
+        after_expiry["attempts"],
+        after_expiry["lease_expires_at"],
+    ) == (job_id, "worker-b", 2, "2026-01-01T00:20:01Z")
 
 
 def test_expired_lease_on_final_attempt_fails_job_and_reopens_flag(
@@ -158,6 +147,30 @@ def test_heartbeat_extends_lease(client: TestClient, db_path: Path) -> None:
     assert job["lease_expires_at"] == "2026-01-01T00:15:00Z"
 
 
+def test_heartbeat_over_http_renews_the_lease(
+    client: TestClient, db_path: Path
+) -> None:
+    job_id = queue_one(client)
+    conn = db.connect(db_path)
+    try:
+        # An old claim time makes the renewed lease (from the real clock) strictly later.
+        claimed = repository.claim_job(
+            conn, WORKER, None, now=lambda: "2026-01-01T00:00:00Z"
+        )
+    finally:
+        conn.close()
+
+    response = client.post(f"/jobs/{job_id}/heartbeat", json={"worker_id": WORKER})
+
+    assert claimed is not None
+    assert response.status_code == 200
+    job = response.json()
+    assert (job["id"], job["status"], job["claimed_by"]) == (job_id, "running", WORKER)
+    assert job["lease_expires_at"] > claimed["lease_expires_at"]
+    renewed = datetime.fromisoformat(job["lease_expires_at"])
+    assert renewed - datetime.fromisoformat(job["updated_at"]) == timedelta(minutes=10)
+
+
 @pytest.mark.parametrize("action", ["heartbeat", "complete", "fail"])
 def test_another_worker_cannot_touch_a_claimed_job(
     client: TestClient, action: str
@@ -191,40 +204,43 @@ def test_missing_job_is_404(client: TestClient) -> None:
     assert response.status_code == 404
 
 
-def test_blank_worker_id_is_422(client: TestClient) -> None:
-    assert claim(client, "").status_code == 422
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/jobs/claim", {"worker_id": ""}),
+        (
+            "/jobs/1/complete",
+            {"worker_id": WORKER, "result": {"resolved_kind": "guess"}},
+        ),
+    ],
+)
+def test_invalid_worker_payload_is_422(
+    client: TestClient, path: str, body: dict
+) -> None:
+    assert client.post(path, json=body).status_code == 422
 
 
-def test_retryable_failure_requeues_the_job(client: TestClient) -> None:
+def test_retryable_failure_requeues_until_the_third_attempt_fails(
+    client: TestClient,
+) -> None:
     job_id = queue_one(client)
-    claim(client)
-
-    job = client.post(
-        f"/jobs/{job_id}/fail",
-        json={"worker_id": WORKER, "error": "timeout", "retryable": True},
-    ).json()
-
-    assert (job["status"], job["error"], job["claimed_by"]) == (
-        "queued",
-        "timeout",
-        None,
-    )
-    assert claim(client).json()["attempts"] == 2
-
-
-def test_third_failure_leaves_job_failed(client: TestClient) -> None:
-    job_id = queue_one(client)
-    responses = []
+    claimed_attempts = []
+    failures = []
     for _ in range(3):
-        claim(client)
+        claimed_attempts.append(claim(client).json()["attempts"])
         response = client.post(
             f"/jobs/{job_id}/fail",
             json={"worker_id": WORKER, "error": "timeout", "retryable": True},
         )
-        responses.append(response.json())
+        failures.append(response.json())
 
-    job = responses[-1]
-    assert (job["status"], job["attempts"]) == ("failed", 3)
+    assert claimed_attempts == [1, 2, 3]
+    assert [(j["status"], j["error"], j["claimed_by"]) for j in failures] == [
+        ("queued", "timeout", None),
+        ("queued", "timeout", None),
+        ("failed", "timeout", None),
+    ]
+    assert failures[-1]["attempts"] == 3
     assert claim(client).status_code == 204
 
 
@@ -302,18 +318,6 @@ def test_complete_with_invalid_draft_is_422_and_keeps_job_running(
         "$.result.draft.shipping_scope"
     ]
     assert client.get("/jobs").json()[0]["status"] == "running"
-
-
-def test_complete_with_unknown_resolved_kind_is_422(client: TestClient) -> None:
-    job_id = queue_one(client)
-    claim(client)
-
-    response = client.post(
-        f"/jobs/{job_id}/complete",
-        json={"worker_id": WORKER, "result": {"resolved_kind": "guess"}},
-    )
-
-    assert response.status_code == 422
 
 
 def test_existing_stage_1_database_gains_job_columns(tmp_path: Path) -> None:
