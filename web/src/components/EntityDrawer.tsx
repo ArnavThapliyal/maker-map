@@ -1,0 +1,130 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { api } from '../api/client'
+import type { Entity } from '../api/types'
+import { formatDate, label } from '../format'
+import { useDrawer } from '../search'
+import { FlagDialog } from './FlagDialog'
+
+function Record({ entity }: { entity: Entity }) {
+  const rows: [string, string | undefined][] = [
+    ['Entity type', label(entity.entity_type)],
+    ['Origin', [entity.origin_region, entity.origin_country].filter(Boolean).join(', ')],
+    ['City', entity.location?.city],
+    ['Shipping scope', label(entity.shipping_scope)],
+    ['Ships to', entity.ships_to?.join(', ')],
+    ['Categories', entity.categories.join(', ')],
+    ['Formats', entity.formats?.map(label).join(', ')],
+    ['Sizes', entity.size_options?.join(', ')],
+    ['Price tier', entity.price_tier],
+    ['Link confidence', entity.link_confidence?.toFixed(2)],
+  ]
+  return (
+    <>
+      {entity.offering_summary && <p>{entity.offering_summary}</p>}
+      {entity.bio && <p className="bio">{entity.bio}</p>}
+      <dl className="facts">
+        {rows
+          .filter(([, value]) => value)
+          .map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+      </dl>
+      {entity.website && (
+        <p>
+          Website:{' '}
+          <a href={entity.website} target="_blank" rel="noreferrer">
+            {entity.website}
+          </a>
+        </p>
+      )}
+      <h3>Handles</h3>
+      {entity.handles?.length ? (
+        <ul>
+          {entity.handles.map((h) => (
+            <li key={`${h.platform}:${h.username}`}>
+              {h.platform}:{' '}
+              {h.url ? (
+                <a href={h.url} target="_blank" rel="noreferrer">
+                  @{h.username}
+                </a>
+              ) : (
+                `@${h.username}`
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No handles.</p>
+      )}
+      <h3>Sources</h3>
+      <ul>
+        {entity.sources.map((s) => (
+          <li key={`${s.url}:${s.retrieved_at}`}>
+            <a href={s.url} target="_blank" rel="noreferrer">
+              {s.url}
+            </a>{' '}
+            ({label(s.method)}, {formatDate(s.retrieved_at)})
+          </li>
+        ))}
+      </ul>
+      <h3>Flags</h3>
+      {entity.flags?.length ? (
+        <ul>
+          {entity.flags.map((f, index) => (
+            <li key={f.id ?? index}>
+              {label(f.type)}: {f.status} ({formatDate(f.created_at)}){f.note ? `: ${f.note}` : ''}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>No flags.</p>
+      )}
+    </>
+  )
+}
+
+export function EntityDrawer() {
+  const { entityId, close } = useDrawer()
+  const [flagging, setFlagging] = useState(false)
+  const { data, isPending, error } = useQuery({
+    queryKey: ['entity', entityId],
+    queryFn: () => api.getEntity(entityId ?? ''),
+    enabled: entityId !== null,
+  })
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [close])
+
+  if (entityId === null) return null
+
+  return (
+    <aside className="drawer" role="dialog" aria-label="Entity details">
+      <div className="drawer-head">
+        <h2>{data?.name ?? entityId}</h2>
+        <button type="button" onClick={close} aria-label="Close details">
+          Close
+        </button>
+      </div>
+      {isPending && <p role="status">Loading…</p>}
+      {error && <p role="alert">Could not load this record: {error.message}</p>}
+      {data && (
+        <>
+          <button type="button" onClick={() => setFlagging(true)}>
+            Flag this record
+          </button>
+          <Record entity={data} />
+          {flagging && <FlagDialog entityId={data.id} entityName={data.name} onClose={() => setFlagging(false)} />}
+        </>
+      )}
+    </aside>
+  )
+}

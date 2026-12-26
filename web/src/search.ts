@@ -1,0 +1,64 @@
+import { useQuery } from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { useSearchParams } from 'react-router'
+import { api } from './api/client'
+import type { EntityFilters, EntityType, PriceTier, ShippingScope } from './api/types'
+
+export const ENTITY_TYPES: readonly EntityType[] = ['maker', 'website_platform']
+export const SCOPES: readonly (ShippingScope | 'domestic')[] = ['international', 'domestic', 'domestic_only', 'single_state']
+export const PRICE_TIERS: readonly PriceTier[] = ['budget', 'mid', 'premium']
+
+/** The URL keys that are search filters; any other key (such as `entity`) is UI state. */
+export const FILTER_KEYS = ['q', 'entity_type', 'category', 'shipping_scope', 'origin_country', 'price_tier', 'format'] as const
+export type FilterKey = (typeof FILTER_KEYS)[number]
+
+function pick<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
+  return allowed.find((item) => item === value)
+}
+
+function text(value: string | null): string | undefined {
+  const trimmed = value?.trim()
+  return trimmed ? trimmed : undefined
+}
+
+// Values outside the API's enums are dropped here, so a hand-edited URL can't cause a 422.
+export function filtersFromParams(params: URLSearchParams): EntityFilters {
+  const country = text(params.get('origin_country'))?.toUpperCase()
+  return {
+    q: text(params.get('q')),
+    entity_type: pick(params.get('entity_type'), ENTITY_TYPES),
+    category: text(params.get('category')),
+    shipping_scope: pick(params.get('shipping_scope'), SCOPES),
+    origin_country: country && /^[A-Z]{2}$/.test(country) ? country : undefined,
+    price_tier: pick(params.get('price_tier'), PRICE_TIERS),
+    format: text(params.get('format')),
+  }
+}
+
+export function useEntitySearch(filters: EntityFilters) {
+  return useQuery({ queryKey: ['entities', filters], queryFn: () => api.listEntities(filters) })
+}
+
+/** Opens and closes the entity drawer through the `entity` URL key, so it works on every page. */
+export function useDrawer() {
+  const [params, setParams] = useSearchParams()
+  const open = useCallback(
+    (id: string) =>
+      setParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.set('entity', id)
+        return next
+      }),
+    [setParams],
+  )
+  const close = useCallback(
+    () =>
+      setParams((prev) => {
+        const next = new URLSearchParams(prev)
+        next.delete('entity')
+        return next
+      }),
+    [setParams],
+  )
+  return { entityId: params.get('entity'), open, close }
+}
