@@ -258,6 +258,58 @@ def _word_candidates(word: str) -> tuple[str, ...]:
     return tuple(candidates)
 
 
+def _match_known_facet(value: str, known: dict[str, str]) -> str | None:
+    for cand in _word_candidates(value):
+        if cand in known:
+            return known[cand]
+    return None
+
+
+def _append_words_to_q(q: str | None, extra: str) -> str | None:
+    existing = re.findall(r"\w+", q) if q else []
+    seen = {w.lower() for w in existing}
+    for word in re.findall(r"\w+", extra):
+        if word.lower() not in seen:
+            existing.append(word)
+            seen.add(word.lower())
+    return " ".join(existing) or None
+
+
+def _normalize_llm_facets(
+    filters: AppliedFilters, conn: sqlite3.Connection | None
+) -> AppliedFilters:
+    if conn is None:
+        return filters
+
+    known_categories, known_formats = repository.known_facet_values(conn)
+    q = filters["q"]
+
+    category = filters["category"]
+    if category is not None:
+        matched_cat = _match_known_facet(category, known_categories)
+        if matched_cat is not None:
+            category = matched_cat
+        else:
+            q = _append_words_to_q(q, category)
+            category = None
+
+    format_val = filters["format"]
+    if format_val is not None:
+        matched_fmt = _match_known_facet(format_val, known_formats)
+        if matched_fmt is not None:
+            format_val = matched_fmt
+        else:
+            q = _append_words_to_q(q, format_val)
+            format_val = None
+
+    return {
+        **filters,
+        "q": q,
+        "category": category,
+        "format": format_val,
+    }
+
+
 def parse_with_rules(
     query: str, conn: sqlite3.Connection | None = None
 ) -> AppliedFilters:
@@ -302,17 +354,15 @@ def parse_with_rules(
         for token in tokens:
             matched_facet = False
             if category is None and known_categories:
-                for cand in _word_candidates(token):
-                    if cand in known_categories:
-                        category = known_categories[cand]
-                        matched_facet = True
-                        break
+                matched_cat = _match_known_facet(token, known_categories)
+                if matched_cat is not None:
+                    category = matched_cat
+                    matched_facet = True
             if not matched_facet and format_val is None and known_formats:
-                for cand in _word_candidates(token):
-                    if cand in known_formats:
-                        format_val = known_formats[cand]
-                        matched_facet = True
-                        break
+                matched_fmt = _match_known_facet(token, known_formats)
+                if matched_fmt is not None:
+                    format_val = matched_fmt
+                    matched_facet = True
             if not matched_facet:
                 remaining.append(token)
         tokens = remaining
@@ -450,7 +500,14 @@ def parse_nl_query(
         transport=transport,
     )
     if llm_filters is not None:
-        return {"filters": llm_filters, "parser": "llm", "note": None}
+        normalized = _normalize_llm_facets(llm_filters, conn)
+        if any(value is not None for value in normalized.values()):
+            return {
+                "filters": normalized,
+                "parser": "llm",
+                "note": None,
+            }
+        failure_note = "LLM returned no filters"
 
     return {
         "filters": parse_with_rules(query, conn),
@@ -459,24 +516,26 @@ def parse_nl_query(
     }
 
 
-_FILTER_KEYS: tuple[
+_RELAX_ORDER: tuple[
     Literal[
-        "entity_type",
+        "format",
         "category",
+        "price_tier",
+        "entity_type",
         "shipping_scope",
         "origin_country",
-        "price_tier",
-        "format",
     ],
     ...,
 ] = (
-    "entity_type",
+    "format",
     "category",
+    "price_tier",
+    "entity_type",
     "shipping_scope",
     "origin_country",
-    "price_tier",
-    "format",
 )
+
+_FILTER_KEYS = _RELAX_ORDER
 
 
 def to_entity_filters(
@@ -500,7 +559,11 @@ def _has_active_filters(applied: AppliedFilters) -> bool:
 
 
 def _append_note(existing: str | None, extra: str) -> str:
-    return f"{existing}. {extra}" if existing else extra
+    clean_extra = extra.strip().rstrip(".")
+    if not existing or not existing.strip():
+        return clean_extra
+    clean_existing = existing.strip().rstrip(".")
+    return f"{clean_existing}. {clean_extra}"
 
 
 def _prune_q_words(
@@ -569,7 +632,44 @@ def search_with_retries(
             )
             return pruned_results, pruned_applied, note
 
-    # Retry 2: drop parser-only filters, keeping q + explicit filters (with word pruning).
+    # Retry 2: relax one parser-only filter at a time in priority order before dropping all filters.
+    for key in _RELAX_ORDER:
+        if applied[key] is None or explicit.get(key) is not None:
+            continue
+        relaxed: AppliedFilters = {
+            "q": applied["q"],
+            "entity_type": None if key == "entity_type" else applied["entity_type"],
+            "category": None if key == "category" else applied["category"],
+            "shipping_scope": (
+                None if key == "shipping_scope" else applied["shipping_scope"]
+            ),
+            "origin_country": (
+                None if key == "origin_country" else applied["origin_country"]
+            ),
+            "price_tier": None if key == "price_tier" else applied["price_tier"],
+            "format": None if key == "format" else applied["format"],
+        }
+        relaxed_results = repository.search_entities(
+            conn, to_entity_filters(relaxed, limit=limit, offset=offset)
+        )
+        if relaxed_results:
+            note = _append_note(note, f"No exact matches; relaxed {key} filter")
+            return relaxed_results, relaxed, note
+
+        rel_pruned_q, rel_dropped = _prune_q_words(conn, relaxed)
+        if rel_dropped and rel_pruned_q != relaxed["q"]:
+            rel_pruned_applied: AppliedFilters = {**relaxed, "q": rel_pruned_q}
+            rel_pruned_results = repository.search_entities(
+                conn, to_entity_filters(rel_pruned_applied, limit=limit, offset=offset)
+            )
+            if rel_pruned_results:
+                note = _append_note(note, f"No exact matches; relaxed {key} filter")
+                note = _append_note(
+                    note, f"Dropped unmatched words: {', '.join(rel_dropped)}"
+                )
+                return rel_pruned_results, rel_pruned_applied, note
+
+    # Retry 3: drop parser-only filters, keeping q + explicit filters (with word pruning).
     has_parser_only_filters = any(
         parsed[k] is not None and explicit.get(k) is None for k in _FILTER_KEYS
     )
@@ -589,7 +689,7 @@ def search_with_retries(
         "format": explicit.get("format"),
     }
     note = _append_note(
-        note, "No exact matches for parsed filters; retried with keywords only."
+        note, "No exact matches for parsed filters; retried with keywords only"
     )
     fallback_results = repository.search_entities(
         conn, to_entity_filters(fallback, limit=limit, offset=offset)

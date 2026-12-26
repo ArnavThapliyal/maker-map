@@ -100,6 +100,16 @@ class CategoryMapping:
 
 
 @dataclass(frozen=True)
+class LowValueFlatDuty:
+    threshold: float
+    amount: float
+    currency: str
+    effective_date: str
+    source: SourceRef
+    note: str | None = None
+
+
+@dataclass(frozen=True)
 class CountryRule:
     code: str
     name: str
@@ -113,6 +123,7 @@ class CountryRule:
     clearance_fee: float
     source: SourceRef
     note: str | None = None
+    low_value_flat_duty: LowValueFlatDuty | None = None
 
 
 @dataclass(frozen=True)
@@ -174,6 +185,19 @@ def load_duty_data(duty_dir: Path) -> DutyData:
         basis = entry["valuation_basis"]
         if basis not in ("CIF", "FOB"):
             raise ValueError(f"unsupported valuation_basis {basis!r} for {code}")
+        flat_raw = entry.get("low_value_flat_duty")
+        flat_rule = (
+            LowValueFlatDuty(
+                threshold=float(flat_raw["threshold"]),
+                amount=float(flat_raw["amount"]),
+                currency=flat_raw["currency"],
+                effective_date=flat_raw["effective_date"],
+                source=_source(flat_raw["source"]),
+                note=flat_raw.get("note"),
+            )
+            if flat_raw is not None
+            else None
+        )
         country_rules[code] = CountryRule(
             code=code,
             name=entry["name"],
@@ -187,6 +211,7 @@ def load_duty_data(duty_dir: Path) -> DutyData:
             clearance_fee=float(entry["clearance_fee"]),
             source=_source(entry["source"]),
             note=entry.get("note"),
+            low_value_flat_duty=flat_rule,
         )
 
     mfn_rates: dict[str, MfnCountryRates] = {}
@@ -438,9 +463,22 @@ def estimate_duty(
     below_duty_dm = (
         dest_rule.de_minimis_duty > 0 and customs_value <= dest_rule.de_minimis_duty
     )
-    duty = (
-        0.0 if below_duty_dm else round(customs_value * (mfn_rate / 100.0), 2)
-    )
+    flat_rule = dest_rule.low_value_flat_duty
+    flat_duty_applied = False
+    flat_threshold_dest = 0.0
+    flat_rate = 1.0
+    if not below_duty_dm and flat_rule is not None:
+        flat_rate = exchange_rate(data, flat_rule.currency, dest_currency)
+        flat_threshold_dest = round(flat_rule.threshold * flat_rate, 2)
+        if customs_value <= flat_threshold_dest:
+            flat_duty_applied = True
+            duty = round(flat_rule.amount * flat_rate, 2)
+        else:
+            duty = round(customs_value * (mfn_rate / 100.0), 2)
+    else:
+        duty = (
+            0.0 if below_duty_dm else round(customs_value * (mfn_rate / 100.0), 2)
+        )
 
     below_tax_dm = (
         dest_rule.de_minimis_tax > 0 and customs_value <= dest_rule.de_minimis_tax
@@ -461,11 +499,12 @@ def estimate_duty(
             f"{dest_currency} de minimis)"
         )
     else:
-        tax_base = round(customs_value + duty, 2)
+        # VAT/GST always applies to item + shipping + duty, even when duty uses FOB.
+        tax_base = round(item_dest + shipping_dest + duty, 2)
         tax = round(tax_base * (dest_rule.tax_rate / 100.0), 2)
         tax_detail = (
-            f"{dest_rule.tax_rate}% × ({customs_value:.2f} + {duty:.2f}) = "
-            f"{tax:.2f} {dest_currency}"
+            f"{dest_rule.tax_rate}% × ({item_dest:.2f} item + {shipping_dest:.2f} "
+            f"shipping + {duty:.2f} duty) = {tax:.2f} {dest_currency}"
         )
 
     fees = (
@@ -479,24 +518,67 @@ def estimate_duty(
     if mapped_category:
         chapter_detail += f" (from category {mapped_category!r})"
 
-    if dest_rule.de_minimis_duty <= 0:
-        dm_detail = f"No duty de minimis threshold in {dest_rule.name}"
-    elif below_duty_dm:
+    dm_source = dest_rule.source
+    if below_duty_dm:
         dm_detail = (
             f"Customs value {customs_value:.2f} {dest_currency} ≤ "
             f"{dest_rule.de_minimis_duty:.2f} {dest_currency} de minimis (duty waived)"
         )
+    elif flat_duty_applied and flat_rule is not None:
+        dm_detail = (
+            f"Customs value {customs_value:.2f} {dest_currency} ≤ "
+            f"{flat_threshold_dest:.2f} {dest_currency} ({flat_rule.threshold:.2f} "
+            f"{flat_rule.currency}) low-value threshold (flat duty rule applies instead of MFN)"
+        )
+        dm_source = flat_rule.source
+    elif flat_rule is not None:
+        dm_detail = (
+            f"Customs value {customs_value:.2f} {dest_currency} > "
+            f"{flat_threshold_dest:.2f} {dest_currency} ({flat_rule.threshold:.2f} "
+            f"{flat_rule.currency}) low-value threshold (standard {mfn_rate}% MFN rate applies)"
+        )
+        dm_source = flat_rule.source
+    elif dest_rule.de_minimis_duty <= 0:
+        dm_detail = (
+            f"No duty de minimis threshold in {dest_rule.name} (standard MFN rate applies)"
+        )
     else:
         dm_detail = (
             f"Customs value {customs_value:.2f} {dest_currency} > "
-            f"{dest_rule.de_minimis_duty:.2f} {dest_currency} de minimis (duty applies)"
+            f"{dest_rule.de_minimis_duty:.2f} {dest_currency} de minimis "
+            f"(standard MFN rate applies)"
         )
 
-    duty_detail = (
-        f"0.00 {dest_currency} (below {dest_rule.de_minimis_duty:.2f} {dest_currency} de minimis)"
-        if below_duty_dm
-        else f"{mfn_rate}% × {customs_value:.2f} {dest_currency} = {duty:.2f} {dest_currency}"
-    )
+    if below_duty_dm:
+        duty_label = f"Customs duty ({mfn_rate}% MFN)"
+        duty_detail = (
+            f"0.00 {dest_currency} (below {dest_rule.de_minimis_duty:.2f} "
+            f"{dest_currency} de minimis)"
+        )
+        duty_source = mfn_entry.source
+    elif flat_duty_applied and flat_rule is not None:
+        duty_label = (
+            f"Customs duty (low-value flat {flat_rule.amount:.2f} {flat_rule.currency})"
+        )
+        if flat_rule.currency == dest_currency:
+            duty_detail = (
+                f"Low-value flat duty rule (<= {flat_rule.threshold:.2f} {flat_rule.currency}): "
+                f"{duty:.2f} {dest_currency} instead of {mfn_rate}% MFN"
+            )
+        else:
+            duty_detail = (
+                f"Low-value flat duty rule (<= {flat_rule.threshold:.2f} {flat_rule.currency}): "
+                f"{flat_rule.amount:.2f} {flat_rule.currency} × {flat_rate} = "
+                f"{duty:.2f} {dest_currency} instead of {mfn_rate}% MFN"
+            )
+        duty_source = flat_rule.source
+    else:
+        duty_label = f"Customs duty ({mfn_rate}% MFN)"
+        duty_detail = (
+            f"Standard MFN rule ({mfn_rate}%): {mfn_rate}% × {customs_value:.2f} "
+            f"{dest_currency} = {duty:.2f} {dest_currency}"
+        )
+        duty_source = mfn_entry.source
 
     fees_detail = (
         f"Typical postal/courier handling fee = {fees:.2f} {dest_currency}"
@@ -531,13 +613,13 @@ def estimate_duty(
             "label": "De minimis check",
             "detail": dm_detail,
             "amount": None,
-            "source": dest_rule.source,
+            "source": dm_source,
         },
         {
-            "label": f"Customs duty ({mfn_rate}% MFN)",
+            "label": duty_label,
             "detail": duty_detail,
             "amount": duty,
-            "source": mfn_entry.source,
+            "source": duty_source,
         },
         {
             "label": f"{dest_rule.tax_name} ({dest_rule.tax_rate}%)",
@@ -563,7 +645,11 @@ def estimate_duty(
     ]
 
     warnings = _unique_notes(
-        chapter.note, mapping_note, dest_rule.note, mfn_entry.note
+        chapter.note,
+        mapping_note,
+        flat_rule.note if flat_duty_applied and flat_rule is not None else None,
+        dest_rule.note,
+        mfn_entry.note,
     )
 
     return {

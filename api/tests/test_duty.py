@@ -182,7 +182,7 @@ def test_estimate_unsupported_country_or_chapter() -> None:
 def test_de_minimis_below_and_above_for_gb_and_ca() -> None:
     data = duty.load_duty_data(config.duty_dir())
 
-    # GB: FOB duty de minimis £135, but 20% VAT still applies below £135.
+    # GB: FOB duty de minimis £135, while 20% VAT applies on item + shipping + duty.
     gb_below = duty.estimate_duty(
         data,
         origin_country="US",
@@ -196,8 +196,10 @@ def test_de_minimis_below_and_above_for_gb_and_ca() -> None:
     )
     assert gb_below["totals"] is not None
     assert gb_below["totals"]["duty"] == 0.0
-    assert gb_below["totals"]["tax"] == 20.0
+    assert gb_below["totals"]["tax"] == 25.0
     assert gb_below["totals"]["fees"] == 8.0
+    gb_below_tax_step = next(s for s in gb_below["steps"] if "VAT" in s["label"])
+    assert "100.00 item + 25.00 shipping + 0.00 duty" in gb_below_tax_step["detail"]
 
     gb_above = duty.estimate_duty(
         data,
@@ -211,8 +213,10 @@ def test_de_minimis_below_and_above_for_gb_and_ca() -> None:
         currency="GBP",
     )
     assert gb_above["totals"] is not None
-    assert gb_above["totals"]["duty"] > 0.0
-    assert gb_above["totals"]["tax"] > 40.0
+    assert gb_above["totals"]["duty"] == 8.0
+    assert gb_above["totals"]["tax"] == 46.6
+    gb_above_tax_step = next(s for s in gb_above["steps"] if "VAT" in s["label"])
+    assert "200.00 item + 25.00 shipping + 8.00 duty" in gb_above_tax_step["detail"]
 
     # CA: below CAD 20 FOB -> neither duty nor GST nor clearance fee.
     ca_below = duty.estimate_duty(
@@ -270,6 +274,130 @@ def test_cif_vs_fob_valuation_basis() -> None:
     assert de_val_step["amount"] == 150.0
     assert "FOB" in us_val_step["label"]
     assert us_val_step["amount"] == 100.0
+
+
+def test_fob_destinations_tax_base_includes_shipping() -> None:
+    data = duty.load_duty_data(config.duty_dir())
+
+    # AU: duty exempt <= AUD 1000 FOB, 10% GST applies on item + shipping + duty.
+    au_res = duty.estimate_duty(
+        data,
+        origin_country="US",
+        destination_country="AU",
+        hs_chapter="62",
+        category=None,
+        shipping_scope="international",
+        item_value=500.0,
+        shipping_cost=100.0,
+        currency="AUD",
+    )
+    assert au_res["totals"] is not None
+    assert au_res["totals"]["duty"] == 0.0
+    assert au_res["totals"]["tax"] == 60.0
+    au_tax_step = next(s for s in au_res["steps"] if "GST" in s["label"])
+    assert "500.00 item + 100.00 shipping + 0.00 duty" in au_tax_step["detail"]
+
+    # CA: duty on FOB item (7% * 100 = 7.00), GST on item + shipping + duty (5% * 127 = 6.35).
+    ca_res = duty.estimate_duty(
+        data,
+        origin_country="US",
+        destination_country="CA",
+        hs_chapter="42",
+        category=None,
+        shipping_scope="international",
+        item_value=100.0,
+        shipping_cost=20.0,
+        currency="CAD",
+    )
+    assert ca_res["totals"] is not None
+    assert ca_res["totals"]["duty"] == 7.0
+    assert ca_res["totals"]["tax"] == 6.35
+    ca_tax_step = next(s for s in ca_res["steps"] if "GST" in s["label"])
+    assert "100.00 item + 20.00 shipping + 7.00 duty" in ca_tax_step["detail"]
+
+
+def test_eu_low_value_flat_duty_below_and_above_threshold() -> None:
+    data = duty.load_duty_data(config.duty_dir())
+
+    for eu_code in ("DE", "FR", "NL", "SE", "IT", "ES"):
+        assert data.country_rules[eu_code].low_value_flat_duty is not None
+
+    # DE <= EUR 150 uses flat EUR 3 instead of 11.5% MFN.
+    de_low = duty.estimate_duty(
+        data,
+        origin_country="US",
+        destination_country="DE",
+        hs_chapter="62",
+        category=None,
+        shipping_scope="international",
+        item_value=100.0,
+        shipping_cost=20.0,
+        currency="EUR",
+    )
+    assert de_low["totals"] is not None
+    assert de_low["totals"]["duty"] == 3.0
+    de_low_step = next(s for s in de_low["steps"] if s["label"].startswith("Customs duty"))
+    assert "Low-value flat duty rule" in de_low_step["detail"]
+    assert de_low_step["source"] is not None
+
+    # DE > EUR 150 uses standard 11.5% MFN (11.5% * 170 = 19.55).
+    de_high = duty.estimate_duty(
+        data,
+        origin_country="US",
+        destination_country="DE",
+        hs_chapter="62",
+        category=None,
+        shipping_scope="international",
+        item_value=150.0,
+        shipping_cost=20.0,
+        currency="EUR",
+    )
+    assert de_high["totals"] is not None
+    assert de_high["totals"]["duty"] == 19.55
+    de_high_step = next(s for s in de_high["steps"] if s["label"].startswith("Customs duty"))
+    assert "Standard MFN rule" in de_high_step["detail"]
+
+    # SE (SEK) converts EUR 3 flat duty into SEK when CIF <= EUR 150 in SEK.
+    se_low = duty.estimate_duty(
+        data,
+        origin_country="US",
+        destination_country="SE",
+        hs_chapter="62",
+        category=None,
+        shipping_scope="international",
+        item_value=100.0,
+        shipping_cost=20.0,
+        currency="EUR",
+    )
+    expected_sek_duty = round(3.0 * data.fx_rates["SEK"], 2)
+    assert se_low["currency"] == "SEK"
+    assert se_low["totals"] is not None
+    assert se_low["totals"]["duty"] == expected_sek_duty
+    se_step = next(s for s in se_low["steps"] if s["label"].startswith("Customs duty"))
+    assert "Low-value flat duty rule" in se_step["detail"]
+    assert "SEK" in se_step["detail"]
+
+
+def test_us_destination_includes_additional_tariff_warning_with_source() -> None:
+    data = duty.load_duty_data(config.duty_dir())
+    us_res = duty.estimate_duty(
+        data,
+        origin_country="DE",
+        destination_country="US",
+        hs_chapter="62",
+        category=None,
+        shipping_scope="international",
+        item_value=100.0,
+        shipping_cost=20.0,
+        currency="USD",
+    )
+
+    assert any(
+        "additional us tariffs" in w.lower()
+        and "on top of mfn" in w.lower()
+        and "https://" in w
+        for w in us_res["warnings"]
+    )
 
 
 def test_post_duty_estimate_happy_path(client: TestClient) -> None:

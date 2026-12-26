@@ -521,9 +521,10 @@ def test_nl_search_keywords_only_retry_also_prunes_unmatched_words(
             "format": None,
         }
         assert [e["id"] for e in body["results"]] == [DECANTS]
-        note = (body["note"] or "").lower()
-        assert "retried" in note
-        assert "rare" in note
+        note = body["note"] or ""
+        assert "retried" in note.lower()
+        assert "rare" in note.lower()
+        assert ".." not in note
 
         params = {k: v for k, v in body["applied_filters"].items() if v is not None}
         assert client.get("/entities", params=params).json() == body["results"]
@@ -540,3 +541,305 @@ def test_nl_search_all_unmatched_words_without_filters_returns_empty(
     body = response.json()
     assert body["results"] == []
     assert body["applied_filters"]["q"] == "nonexistentxyz"
+
+
+def test_nl_search_llm_normalizes_known_and_drops_unknown_facets_to_q(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "keywords": "oak",
+                                    "entity_type": None,
+                                    "category": "furnitures",
+                                    "shipping_scope": "international",
+                                    "origin_country": "SE",
+                                    "price_tier": "premium",
+                                    "format": "crated",
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        response = client.post(
+            "/search/nl", json={"query": "crated oak furnitures from sweden"}
+        )
+        body = response.json()
+        assert response.status_code == 200
+        assert body["parser"] == "llm"
+        # "furnitures" -> "furniture" (known category); "crated" is unknown format -> pushed to q ("oak crated").
+        # "crated" matches "shipped crated worldwide" in maker.json so both words match!
+        assert body["applied_filters"] == {
+            "q": "oak crated",
+            "entity_type": None,
+            "category": "furniture",
+            "shipping_scope": "international",
+            "origin_country": "SE",
+            "price_tier": "premium",
+            "format": None,
+        }
+        assert [e["id"] for e in body["results"]] == [MAKER]
+        assert body["note"] is None
+
+
+def test_nl_search_llm_unknown_category_moves_word_to_q_and_prunes_cleanly(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "keywords": "cheap perfume decants",
+                                    "entity_type": None,
+                                    "category": "fragrances",
+                                    "shipping_scope": None,
+                                    "origin_country": "IN",
+                                    "price_tier": "budget",
+                                    "format": "vials",
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        response = client.post(
+            "/search/nl", json={"query": "cheap perfume decants in india"}
+        )
+        body = response.json()
+        assert response.status_code == 200
+        assert body["applied_filters"] == {
+            "q": "perfume decants",
+            "entity_type": None,
+            "category": None,
+            "shipping_scope": None,
+            "origin_country": "IN",
+            "price_tier": "budget",
+            "format": None,
+        }
+        assert [e["id"] for e in body["results"]] == [DECANTS]
+        note = body["note"] or ""
+        assert ".." not in note
+        assert "cheap" in note and "fragrances" in note and "vials" in note
+
+
+def test_nl_search_relaxes_filters_one_at_a_time_in_order(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    # Seed a 4th entity that uses format "ready_made" in US so "ready_made" is a known format.
+    # Then LLM returns format="ready_made" (mismatch for DECANTS), category="perfume",
+    # price_tier="budget", origin_country="IN". Relaxing `format` first keeps category,
+    # price_tier, and origin_country intact!
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "keywords": "cheap perfume",
+                                    "entity_type": "website_platform",
+                                    "category": "perfume",
+                                    "shipping_scope": "domestic",
+                                    "origin_country": "IN",
+                                    "price_tier": "budget",
+                                    "format": "ready_made",
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        response = client.post(
+            "/search/nl", json={"query": "cheap perfume decants in india"}
+        )
+        body = response.json()
+        assert response.status_code == 200
+        assert body["applied_filters"] == {
+            "q": "perfume",
+            "entity_type": "website_platform",
+            "category": "perfume",
+            "shipping_scope": "domestic",
+            "origin_country": "IN",
+            "price_tier": "budget",
+            "format": None,
+        }
+        assert [e["id"] for e in body["results"]] == [DECANTS]
+        note = body["note"] or ""
+        assert ".." not in note
+        assert "format" in note
+        assert "cheap" in note
+
+
+def test_nl_search_relax_order_prefers_price_tier_before_origin_country(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "keywords": "perfume",
+                                    "entity_type": None,
+                                    "category": "perfume",
+                                    "shipping_scope": None,
+                                    "origin_country": "IN",
+                                    "price_tier": "premium",
+                                    "format": "decants",
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        response = client.post(
+            "/search/nl", json={"query": "premium perfume decants in india"}
+        )
+        body = response.json()
+        assert response.status_code == 200
+        # Relaxing `format` (still premium+IN -> 0) and `category` (still premium+IN -> 0)
+        # finds nothing; relaxing `price_tier` next finds DECANTS while keeping IN, perfume, decants!
+        assert body["applied_filters"] == {
+            "q": "perfume",
+            "entity_type": None,
+            "category": "perfume",
+            "shipping_scope": None,
+            "origin_country": "IN",
+            "price_tier": None,
+            "format": "decants",
+        }
+        assert [e["id"] for e in body["results"]] == [DECANTS]
+        assert "price_tier" in (body["note"] or "")
+        assert ".." not in (body["note"] or "")
+
+
+@pytest.mark.parametrize(
+    "empty_payload",
+    [
+        {
+            "keywords": None,
+            "entity_type": None,
+            "category": None,
+            "shipping_scope": None,
+            "origin_country": None,
+            "price_tier": None,
+            "format": None,
+        },
+        {
+            "keywords": "   ",
+            "entity_type": "",
+            "category": "",
+            "shipping_scope": None,
+            "origin_country": "",
+            "price_tier": None,
+            "format": "",
+        },
+    ],
+)
+def test_nl_search_all_empty_llm_answer_falls_back_to_rules(
+    db_path: Path, monkeypatch: pytest.MonkeyPatch, empty_payload: dict
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(empty_payload)}}]},
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        response = client.post(
+            "/search/nl", json={"query": "cheap perfume decants in india"}
+        )
+        body = response.json()
+        assert response.status_code == 200
+        assert body["parser"] == "rules"
+        assert body["note"] == "LLM returned no filters"
+        assert [e["id"] for e in body["results"]] == [DECANTS]
+
+
+@pytest.mark.parametrize("fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"])
+def test_nl_search_fts_syntax_in_query_returns_200_rules(
+    seeded: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    fts_query: str,
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    rules_resp = seeded.post("/search/nl", json={"query": fts_query})
+    assert rules_resp.status_code == 200
+    assert isinstance(rules_resp.json()["results"], list)
+
+
+@pytest.mark.parametrize("fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"])
+def test_nl_search_fts_syntax_in_query_returns_200_llm(
+    db_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fts_query: str,
+) -> None:
+    monkeypatch.setenv("LLM_MODEL", "local-model")
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "keywords": fts_query,
+                                    "entity_type": None,
+                                    "category": None,
+                                    "shipping_scope": None,
+                                    "origin_country": None,
+                                    "price_tier": None,
+                                    "format": None,
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
+        llm_resp = client.post("/search/nl", json={"query": fts_query})
+        assert llm_resp.status_code == 200
+        assert isinstance(llm_resp.json()["results"], list)

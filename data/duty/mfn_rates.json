@@ -52,7 +52,7 @@
         "label": "USITC Harmonized Tariff Schedule / WTO World Tariff Profiles",
         "url": "https://hts.usitc.gov/"
       },
-      "note": "Chapter-level MFN Column 1 simple-average approximations (excludes country-specific Section 301/232 or reciprocal surcharges).",
+      "note": "Chapter-level MFN Column 1 simple-average approximations. Additional US tariffs on top of MFN (such as Section 301, Section 232, or reciprocal surcharges) may apply depending on the origin country (source: USITC Harmonized Tariff Schedule, https://hts.usitc.gov/).",
       "chapters": {
         "04": 10.0,
         "33": 1.5,

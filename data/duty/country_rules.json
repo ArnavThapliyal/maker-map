@@ -84,7 +84,7 @@
         "label": "GOV.UK Tax and customs for goods sent from abroad",
         "url": "https://www.gov.uk/goods-sent-from-abroad/tax-and-duty"
       },
-      "note": "Customs duty exempt at or below GBP 135 (FOB); 20% UK VAT applies from GBP 0 (often collected at checkout <= GBP 135; in practice UK import VAT also includes shipping). Royal Mail GBP 8 clearance fee approximated."
+      "note": "Customs duty exempt at or below GBP 135 (FOB); 20% UK VAT applies from GBP 0 on item + shipping + duty (often collected at checkout <= GBP 135). Royal Mail GBP 8 clearance fee approximated."
     },
     "DE": {
       "name": "Germany",
@@ -96,12 +96,23 @@
       "tax_rate": 19.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 6.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
         "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/line transitional duty may apply for consignments <= EUR 150 instead of standard MFN. Deutsche Post EUR 6 Auslagepauschale approximated (waived if VAT prepaid via IOSS)."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150 instead of MFN. Deutsche Post EUR 6 Auslagepauschale approximated (waived if VAT prepaid via IOSS)."
     },
     "FR": {
       "name": "France",
@@ -113,12 +124,23 @@
       "tax_rate": 20.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 2.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
         "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. La Poste EUR 2 Taxe Petit Colis approximated; additional carrier clearance fees apply if VAT is not prepaid via IOSS."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150. La Poste EUR 2 Taxe Petit Colis approximated; additional carrier clearance fees apply if VAT is not prepaid via IOSS."
     },
     "NL": {
       "name": "Netherlands",
@@ -130,12 +152,23 @@
       "tax_rate": 21.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 10.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "PostNL Customs Clearance Costs & EC Customs Union",
         "url": "https://www.postnl.nl/en/receiving/parcels/customs-clearance-costs/"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. PostNL clearance fee approximated at EUR 10 (EUR 10 under EUR 150; EUR 16 at or above EUR 150)."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150. PostNL clearance fee approximated at EUR 10 (EUR 10 under EUR 150; EUR 16 at or above EUR 150)."
     },
     "SE": {
       "name": "Sweden",
@@ -147,12 +180,23 @@
       "tax_rate": 25.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 100.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (converted to SEK; single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "Tullverket & PostNord Sweden Import Rules",
         "url": "https://www.tullverket.se/en"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. PostNord Sweden import declaration fee approximated at SEK 100."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150. PostNord Sweden import declaration fee approximated at SEK 100."
     },
     "IT": {
       "name": "Italy",
@@ -164,12 +208,23 @@
       "tax_rate": 22.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 5.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
         "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. Poste Italiane / courier clearance fee approximated at EUR 5."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150. Poste Italiane / courier clearance fee approximated at EUR 5."
     },
     "ES": {
       "name": "Spain",
@@ -181,12 +236,23 @@
       "tax_rate": 21.0,
       "tax_applies_below_de_minimis": true,
       "clearance_fee": 5.0,
+      "low_value_flat_duty": {
+        "threshold": 150.0,
+        "amount": 3.0,
+        "currency": "EUR",
+        "effective_date": "2026-07-01",
+        "source": {
+          "label": "European Commission Taxation and Customs Union (Council Regulation (EU) 2026/382)",
+          "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
+        },
+        "note": "Approximation: EU flat EUR 3 customs duty per tariff item category applies to parcels <= EUR 150 from 2026-07-01 (single category assumed)."
+      },
       "effective_date": "2026-07-01",
       "source": {
         "label": "European Commission Customs Union (EU 2026 e-commerce reform)",
         "url": "https://taxation-customs.ec.europa.eu/buying-goods-online-coming-non-european-union-country_en"
       },
-      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01. Correos / courier handling fee approximated at EUR 5."
+      "note": "EU abolished the EUR 150 customs duty exemption effective 2026-07-01; temporary EUR 3/category flat duty applies for consignments <= EUR 150. Correos / courier handling fee approximated at EUR 5."
     },
     "CA": {
       "name": "Canada",
@@ -220,7 +286,7 @@
         "label": "Australian Border Force (GST and Other Taxes)",
         "url": "https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/gst-and-other-taxes"
       },
-      "note": "Duty exempt at or below AUD 1,000 (FOB); 10% GST applies from AUD 0 (typically collected at checkout <= AUD 1,000; in practice GST base includes shipping). Formal Import Processing Charges apply above AUD 1,000."
+      "note": "Duty exempt at or below AUD 1,000 (FOB); 10% GST applies from AUD 0 on item + shipping + duty (typically collected at checkout <= AUD 1,000). Formal Import Processing Charges apply above AUD 1,000."
     },
     "JP": {
       "name": "Japan",
