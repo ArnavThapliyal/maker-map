@@ -7,6 +7,7 @@ from .dedupe import entity_handles, find_existing
 from .draft import (
     heuristic_fields,
     hints,
+    is_blank,
     merge_llm,
     missing_required,
     pages_text,
@@ -22,9 +23,13 @@ from .score import link_confidence
 
 log = logging.getLogger(__name__)
 
-# Fields copied from extraction into the record; everything else is set by the pipeline.
-RECORD_FIELDS = EXTRACTED_FIELDS
 SCOPE_FIELDS = ("shipping_scope", "ships_to")
+# What a field re-check refreshes per flag type: the extracted fields to copy, and
+# whether handles, link confidence and location are re-derived too.
+FIELD_RECHECKS: dict[str, tuple[tuple[str, ...], bool]] = {
+    "wrong_scope": (SCOPE_FIELDS, False),
+    "other": (EXTRACTED_FIELDS, True),
+}
 
 
 class Collector:
@@ -52,11 +57,13 @@ class Collector:
     async def quick_add(self, payload: JsonObject) -> JobResult:
         resolution = await self._resolver.quick_add(payload)
         result = _result(resolution)
+        result["resolved_kind"] = resolution.resolved_kind
         notes = result["notes"]
         if not resolution.pages:
             notes.append("no website found for this input; no draft submitted")
             return result
-        handles = _handles_for_draft(resolution, [])
+        pasted = [resolution.handle] if resolution.handle is not None else []
+        handles = _handles_for_draft(resolution, pasted)
         candidates = await self._field_candidates(resolution.pages, notes)
         name = next((c.get("name") for c in candidates if c.get("name")), None)
         existing_id = await find_existing(
@@ -69,18 +76,17 @@ class Collector:
             notes.append(
                 f"matches existing entity {existing_id!r}; the draft reuses its id"
             )
-        records: list[JsonObject] = []
-        for fields in candidates:
+        # Candidates are built one at a time so a fallback is only geocoded when used.
+        for index, fields in enumerate(candidates):
             missing = missing_required(fields)
             if missing:
                 notes.append(f"could not determine {', '.join(missing)} from the pages")
                 continue
-            records.append(await self._record(fields, resolution, handles, existing_id))
-        draft = self._first_valid(records, notes)
-        if draft is not None:
-            result["draft"] = draft
-        else:
-            notes.append("no draft submitted")
+            record = await self._record(fields, resolution, handles, existing_id)
+            if self._passes_schema(record, notes, _label(index, candidates)):
+                result["draft"] = record
+                return result
+        notes.append("no draft submitted")
         return result
 
     async def reverify(self, payload: JsonObject) -> JobResult:
@@ -100,20 +106,24 @@ class Collector:
 
         if flag_type == "dead_url":
             return await self._reverify_dead_url(base, website, primary)
-        if flag_type in ("wrong_link", "wrong_scope", "other"):
-            resolution = await self._resolve_existing(website, primary)
-            if flag_type == "wrong_link":
-                return await self._reverify_links(base, handles, resolution)
-            if flag_type == "wrong_scope":
-                return await self._reverify_fields(base, resolution, SCOPE_FIELDS, None)
-            return await self._reverify_fields(base, resolution, RECORD_FIELDS, note)
+        if flag_type == "wrong_link":
+            resolution = await self._resolve_existing(website, primary, True)
+            return await self._reverify_links(base, handles, resolution)
+        if isinstance(flag_type, str) and flag_type in FIELD_RECHECKS:
+            keys, refresh_links = FIELD_RECHECKS[flag_type]
+            resolution = await self._resolve_existing(website, primary, refresh_links)
+            return await self._reverify_fields(
+                base, resolution, keys, refresh_links, note
+            )
         raise BadInput(f"unknown flag_type {flag_type!r}")
 
     async def _resolve_existing(
-        self, website: str | None, primary: Handle | None
+        self, website: str | None, primary: Handle | None, confirm_links: bool
     ) -> Resolution:
         if website:
-            return await self._resolver.from_website(website, "website", handle=primary)
+            return await self._resolver.from_website(
+                website, "website", handle=primary, confirm_links=confirm_links
+            )
         if primary:
             return await self._resolver.from_handle(primary, "handle")
         return Resolution(
@@ -145,13 +155,13 @@ class Collector:
         record["website"] = new_site
         record["link_confidence"] = _confidence(resolution, primary)
         record["sources"] = _merge_sources(base, resolution.evidence)
-        self._attach_if_changed(result, base, [record])
+        self._attach_if_changed(result, base, record)
         return result
 
     async def _reverify_links(
         self, base: JsonObject, handles: list[Handle], resolution: Resolution
     ) -> JobResult:
-        result = _result(resolution, include_kind=False)
+        result = _result(resolution)
         notes = result["notes"]
         if not resolution.pages and not resolution.bio_confirmed:
             notes.append("could not re-resolve links; record left unchanged")
@@ -168,14 +178,9 @@ class Collector:
                 + ", ".join(f"{p}:{u}" for p, u in dropped)
             )
         record = dict(base)
-        new_handles = _handles_for_draft(resolution, kept, keep_input=False)
-        record["handles"] = [_handle_entry(h) for h in new_handles]
-        if new_handles:
-            record["link_confidence"] = _confidence(resolution, new_handles[0])
-        else:
-            record.pop("link_confidence", None)
+        _apply_handles(record, resolution, _handles_for_draft(resolution, kept))
         record["sources"] = _merge_sources(base, resolution.evidence)
-        self._attach_if_changed(result, base, [record])
+        self._attach_if_changed(result, base, record)
         return result
 
     async def _reverify_fields(
@@ -183,15 +188,17 @@ class Collector:
         base: JsonObject,
         resolution: Resolution,
         keys: tuple[str, ...],
+        refresh_links: bool,
         note: str | None,
     ) -> JobResult:
-        result = _result(resolution, include_kind=False)
+        result = _result(resolution)
         notes = result["notes"]
         if not resolution.pages:
             notes.append("the website could not be fetched; record left unchanged")
             return result
-        records: list[JsonObject] = []
-        for fields in await self._field_candidates(resolution.pages, notes, note):
+        draft: JsonObject | None = None
+        candidates = await self._field_candidates(resolution.pages, notes, note)
+        for index, fields in enumerate(candidates):
             record = dict(base)
             for key in keys:
                 if fields.get(key):
@@ -211,16 +218,15 @@ class Collector:
                 and not record.get("origin_region")
             ):
                 record["origin_region"] = region
-            if keys == RECORD_FIELDS:
-                handles = entity_handles(base)
-                new_handles = _handles_for_draft(resolution, handles, keep_input=False)
-                record["handles"] = [_handle_entry(h) for h in new_handles]
-                if new_handles:
-                    record["link_confidence"] = _confidence(resolution, new_handles[0])
+            if refresh_links:
+                handles = _handles_for_draft(resolution, entity_handles(base))
+                _apply_handles(record, resolution, handles)
                 await self._set_location(record, fields)
             record["sources"] = _merge_sources(base, resolution.evidence)
-            records.append(record)
-        self._attach_if_changed(result, base, records)
+            if self._passes_schema(record, notes, _label(index, candidates)):
+                draft = record
+                break
+        self._attach_if_changed(result, base, draft)
         return result
 
     async def _field_candidates(
@@ -254,18 +260,15 @@ class Collector:
             or slug(host_of(website or ""))
             or "unnamed",
         }
-        for key in RECORD_FIELDS:
+        for key in EXTRACTED_FIELDS:
             value = fields.get(key)
-            if value not in (None, "", []):
+            if not is_blank(value):
                 record[key] = value
-        if handles:
-            record["handles"] = [_handle_entry(h) for h in handles]
+        _apply_handles(record, resolution, handles)
         if website:
             record["website"] = website
-        if handles:
-            record["link_confidence"] = _confidence(resolution, handles[0])
         await self._set_location(record, fields)
-        record["sources"] = [_source(item) for item in resolution.evidence]
+        record["sources"] = [{**item} for item in resolution.evidence]
         return record
 
     async def _set_location(self, record: JsonObject, fields: JsonObject) -> None:
@@ -280,21 +283,19 @@ class Collector:
                 location["lat"], location["lng"] = coords
         record["location"] = location
 
-    def _first_valid(
-        self, records: list[JsonObject], notes: list[str]
-    ) -> JsonObject | None:
-        for index, record in enumerate(records):
-            errors = self._schema.errors(record)
-            if not errors:
-                return record
-            label = "LLM draft" if index == 0 and len(records) > 1 else "draft"
+    def _passes_schema(
+        self, record: JsonObject, notes: list[str], label: str = "draft"
+    ) -> bool:
+        errors = self._schema.errors(record)
+        if errors:
             notes.append(f"{label} failed schema validation: {'; '.join(errors[:3])}")
-        return None
+        return not errors
 
     def _attach_if_changed(
-        self, result: JobResult, base: JsonObject, records: list[JsonObject]
+        self, result: JobResult, base: JsonObject, draft: JsonObject | None
     ) -> None:
-        draft = self._first_valid(records, result["notes"])
+        if draft is not None and not self._passes_schema(draft, result["notes"]):
+            draft = None
         if draft is None:
             result["notes"].append("record left unchanged")
             return
@@ -304,29 +305,19 @@ class Collector:
         result["draft"] = draft
 
 
-def _result(resolution: Resolution, include_kind: bool = True) -> JobResult:
-    result: JobResult = {
-        "evidence": resolution.evidence,
-        "notes": list(resolution.notes),
-    }
-    if include_kind:
-        result["resolved_kind"] = resolution.resolved_kind
-    return result
+def _result(resolution: Resolution) -> JobResult:
+    return {"evidence": resolution.evidence, "notes": list(resolution.notes)}
 
 
-def _source(item: Evidence) -> JsonObject:
-    return {
-        "url": item["url"],
-        "retrieved_at": item["retrieved_at"],
-        "method": item["method"],
-    }
+def _label(index: int, candidates: list[JsonObject]) -> str:
+    return "LLM draft" if index == 0 and len(candidates) > 1 else "draft"
 
 
 def _merge_sources(base: JsonObject, evidence: list[Evidence]) -> list[object]:
     existing = base.get("sources")
     sources: list[object] = list(existing) if isinstance(existing, list) else []
     known = {s.get("url") for s in sources if isinstance(s, dict)}
-    sources.extend(_source(item) for item in evidence if item["url"] not in known)
+    sources.extend({**item} for item in evidence if item["url"] not in known)
     return sources
 
 
@@ -338,14 +329,20 @@ def _handle_entry(handle: Handle) -> JsonObject:
     return entry
 
 
-def _handles_for_draft(
-    resolution: Resolution, kept: list[Handle], keep_input: bool = True
-) -> list[Handle]:
-    """The pasted handle (even if unconfirmed, at low confidence), kept handles, then site links."""
-    ordered: list[Handle] = []
-    if keep_input and resolution.handle is not None:
-        ordered.append(resolution.handle)
-    ordered.extend(kept)
+def _apply_handles(
+    record: JsonObject, resolution: Resolution, handles: list[Handle]
+) -> None:
+    if handles:
+        record["handles"] = [_handle_entry(h) for h in handles]
+        record["link_confidence"] = _confidence(resolution, handles[0])
+    else:
+        record.pop("handles", None)
+        record.pop("link_confidence", None)
+
+
+def _handles_for_draft(resolution: Resolution, kept: list[Handle]) -> list[Handle]:
+    """Kept handles first (Quick-Add passes the pasted one, even unconfirmed), then site links."""
+    ordered = list(kept)
     ordered.extend(
         sorted(resolution.site_profiles, key=lambda h: (h[0] != "instagram", h))
     )
@@ -375,5 +372,5 @@ def _comparable(record: JsonObject) -> JsonObject:
     return {
         k: v
         for k, v in record.items()
-        if k not in ("sources", "flags") and v not in ([], None)
+        if k not in ("sources", "flags") and not is_blank(v)
     }

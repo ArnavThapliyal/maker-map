@@ -25,12 +25,8 @@ class SearxClient:
         self._base = base_url.rstrip("/")
         self._http = client
 
-    @property
-    def enabled(self) -> bool:
-        return bool(self._base)
-
     async def search(self, query: str) -> list[SearchResult]:
-        if not self.enabled:
+        if not self._base:
             raise SearchUnavailable("SEARXNG_URL is not set")
         try:
             response = await self._http.get(

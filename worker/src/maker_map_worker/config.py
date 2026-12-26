@@ -43,12 +43,12 @@ def from_env() -> Settings:
     env = os.environ
     default = Settings()
     return Settings(
-        api_url=env.get("MAKER_MAP_API", default.api_url).rstrip("/"),
-        searxng_url=env.get("SEARXNG_URL", default.searxng_url).rstrip("/"),
-        llm_base_url=env.get("LLM_BASE_URL", default.llm_base_url).rstrip("/"),
+        api_url=env.get("MAKER_MAP_API", default.api_url),
+        searxng_url=env.get("SEARXNG_URL", default.searxng_url),
+        llm_base_url=env.get("LLM_BASE_URL", default.llm_base_url),
         llm_api_key=env.get("LLM_API_KEY", ""),
         llm_model=env.get("LLM_MODEL", ""),
-        nominatim_url=env.get("NOMINATIM_URL", default.nominatim_url).rstrip("/"),
+        nominatim_url=env.get("NOMINATIM_URL", default.nominatim_url),
         worker_id=env.get("WORKER_ID") or f"{socket.gethostname()}-{os.getpid()}",
         schema_path=Path(env.get("MAKER_MAP_SCHEMA", str(default.schema_path))),
         browser_fallback=_flag(env.get("BROWSER_FALLBACK", "1")),

@@ -54,10 +54,6 @@ class ApiClient:
         self._worker_id = worker_id
         self._http = client
 
-    @property
-    def worker_id(self) -> str:
-        return self._worker_id
-
     async def claim(self) -> Job | None:
         response = await self._http.post(
             f"{self._base}/jobs/claim",

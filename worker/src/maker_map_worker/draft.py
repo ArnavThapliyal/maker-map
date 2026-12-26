@@ -215,13 +215,16 @@ def missing_required(fields: JsonObject) -> list[str]:
     return missing
 
 
+def is_blank(value: object) -> bool:
+    return value is None or value == "" or value == []
+
+
 def merge_llm(heuristic: JsonObject, llm: JsonObject) -> JsonObject:
     """LLM values win where it gave one; empty or null LLM values keep the heuristic value."""
     merged = dict(heuristic)
     for key, value in llm.items():
-        if value is None or value == [] or value == "":
-            continue
-        merged[key] = value
+        if not is_blank(value):
+            merged[key] = value
     return merged
 
 

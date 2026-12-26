@@ -160,7 +160,9 @@ class Resolver:
         kind: ResolvedKind,
         home: Page | None = None,
         handle: Handle | None = None,
+        confirm_links: bool = True,
     ) -> Resolution:
+        """Crawl the site; with `confirm_links`, also search for the handle's link-in-bio."""
         resolution = Resolution(resolved_kind=kind, handle=handle)
         try:
             await self._crawl_site(url, resolution, home)
@@ -170,7 +172,8 @@ class Resolver:
             return resolution
         if resolution.handle is None:
             resolution.handle = _primary(resolution.site_profiles)
-        await self._confirm_bio_links(resolution)
+        if confirm_links:
+            await self._confirm_bio_links(resolution)
         return resolution
 
     async def from_handle(self, handle: Handle, kind: ResolvedKind) -> Resolution:
@@ -228,14 +231,10 @@ class Resolver:
 
     async def site_alive(self, url: str) -> tuple[bool, str]:
         try:
-            page = await self._fetcher.get(url)
+            page = await self._fetcher.get(url, render=False)
         except FetchError as exc:
             return False, exc.reason
         return True, f"HTTP {page.status}"
-
-    async def search_sites(self, query: str, resolution: Resolution) -> list[str]:
-        results = await self._run_search(query, resolution)
-        return [r.url for r in results if not is_social_or_bio(r.url)]
 
     async def _domain_answers(self, domain: str) -> Page | None:
         if not await self._dns_lookup(domain):
@@ -251,7 +250,8 @@ class Resolver:
     ) -> None:
         """Fetch the home page (raising FetchError if it fails) and its about/shipping pages."""
         page = home or await self._fetcher.get(url)
-        data = parse_page(page)
+        # Three HTML parses per page: keep them off the loop so heartbeats stay on time.
+        data = await asyncio.to_thread(parse_page, page)
         resolution.pages = [data]
         resolution.add_evidence(data.url, "site_crawl", data.retrieved_at)
         for target in crawl_targets(data, self._settings.max_pages_per_site - 1):
@@ -319,7 +319,7 @@ class Resolver:
         except FetchError as exc:
             log.info("skipped %s", exc)
             return None
-        data = parse_page(page)
+        data = await asyncio.to_thread(parse_page, page)
         resolution.add_evidence(data.url, "site_crawl", data.retrieved_at)
         return data
 

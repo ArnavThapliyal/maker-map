@@ -118,6 +118,16 @@ def test_profiles_come_from_links_and_same_as() -> None:
         ("https://www.facebook.com/sharer.php?u=x", None),
         ("https://www.instagram.com/", None),
         ("https://example.com/instagram", None),
+        # Same prefix and non-seller rules as the API's Quick-Add parser.
+        ("https://www.youtube.com/c/ExampleClay", ("youtube", "ExampleClay")),
+        ("https://www.youtube.com/user/exampleclay", ("youtube", "exampleclay")),
+        (
+            "https://www.instagram.com/stories/example.studio/",
+            ("instagram", "example.studio"),
+        ),
+        ("https://www.youtube.com/channel/UC123", None),
+        ("https://www.tiktok.com/video/123", None),
+        ("https://www.etsy.com/shop/", None),
     ],
 )
 def test_social_profile(url: str, expected: tuple[str, str] | None) -> None:

@@ -36,10 +36,9 @@ async def build_worker(settings: config.Settings) -> AsyncIterator[Worker]:
         ) as web_http,
     ):
         api = ApiClient(settings.api_url, settings.worker_id, api_http)
+        fetcher = Fetcher(settings, web_http)
         resolver = Resolver(
-            settings,
-            Fetcher(settings, web_http),
-            SearxClient(settings.searxng_url, web_http),
+            settings, fetcher, SearxClient(settings.searxng_url, web_http)
         )
         llm = None
         if settings.llm_enabled:
@@ -53,13 +52,16 @@ async def build_worker(settings: config.Settings) -> AsyncIterator[Worker]:
         collector = Collector(
             api, resolver, schema, Geocoder(settings.nominatim_url, web_http), llm
         )
-        yield Worker(
-            api,
-            collector.run,
-            settings.heartbeat_seconds,
-            settings.idle_min_seconds,
-            settings.idle_max_seconds,
-        )
+        try:
+            yield Worker(
+                api,
+                collector.run,
+                settings.heartbeat_seconds,
+                settings.idle_min_seconds,
+                settings.idle_max_seconds,
+            )
+        finally:
+            await fetcher.aclose()
 
 
 async def main(once: bool) -> int:

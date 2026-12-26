@@ -15,7 +15,9 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --extra browser --no-install-project
 
 COPY src ./src
-RUN uv sync --locked --no-dev --extra browser && chown -R pwuser:pwuser /app/worker
+# The venv stays root-owned and read-only to pwuser: nothing writes to it at runtime,
+# and a chown -R would copy every installed file into another layer.
+RUN uv sync --locked --no-dev --extra browser
 
 # docker-compose.yml is expected to mount the repo's data/ folder here, read-only.
 ENV MAKER_MAP_SCHEMA=/app/data/schema/entity.schema.json

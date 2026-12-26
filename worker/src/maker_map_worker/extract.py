@@ -10,11 +10,12 @@ import extruct
 import trafilatura
 
 from .api_client import JsonObject
-from .fetch import Page, host_of
+from .fetch import Page, host_in, host_of
 
 log = logging.getLogger(__name__)
 
-# Mirrors api/src/maker_map_api/quick_add.py so handles match what Quick-Add stores.
+# SOCIAL_HOSTS, NAME_PREFIXES and NOT_A_SELLER mirror api/src/maker_map_api/quick_add.py
+# so a handle found on a crawled page matches the one Quick-Add stores.
 SOCIAL_HOSTS = {
     "instagram.com": "instagram",
     "tiktok.com": "tiktok",
@@ -26,14 +27,24 @@ SOCIAL_HOSTS = {
     "x.com": "x",
     "twitter.com": "x",
 }
-LINK_IN_BIO_HOSTS = ("linktr.ee", "beacons.ai", "lnk.bio", "bio.link", "campsite.bio")
-# Paths on social hosts that are features, not profiles.
-NON_PROFILE_SEGMENTS = {
-    "p",
-    "reel",
-    "reels",
-    "explore",
-    "stories",
+NAME_PREFIXES = {
+    "etsy": {"shop"},
+    "instagram": {"stories"},
+    "youtube": {"c", "user"},
+}
+NOT_A_SELLER = {
+    "instagram": {"p", "reel", "reels", "tv", "explore", "accounts"},
+    "tiktok": {"t", "tag", "discover", "video"},
+    "etsy": {"listing", "market", "search", "c"},
+    "facebook": {"profile.php", "groups", "events", "watch", "marketplace", "share"},
+    "threads": {"t", "search"},
+    "pinterest": {"pin", "search", "ideas"},
+    "youtube": {"watch", "shorts", "playlist", "results", "channel"},
+    "x": {"i", "home", "search", "hashtag", "intent"},
+}
+# Share buttons, embeds and site-policy links that crawled pages carry on every platform;
+# Quick-Add never sees these because people paste profile links.
+SITE_CHROME_SEGMENTS = {
     "share",
     "sharer",
     "sharer.php",
@@ -41,22 +52,18 @@ NON_PROFILE_SEGMENTS = {
     "home",
     "hashtag",
     "search",
-    "watch",
     "embed",
     "plugins",
     "dialog",
     "tr",
-    "accounts",
     "about",
     "legal",
     "privacy",
     "help",
     "login",
     "signup",
-    "pin",
-    "listing",
-    "market",
 }
+LINK_IN_BIO_HOSTS = ("linktr.ee", "beacons.ai", "lnk.bio", "bio.link", "campsite.bio")
 USERNAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 CRAWL_HINTS = ("about", "shipping", "delivery", "faq", "contact", "policy", "story")
 STORE_TYPES = {
@@ -173,31 +180,33 @@ def _structured(page: Page) -> list[JsonObject]:
     return items
 
 
+def social_platform(url: str) -> str | None:
+    return SOCIAL_HOSTS.get(host_of(url).removeprefix("m."))
+
+
 def social_profile(url: str) -> tuple[str, str] | None:
     """The (platform, username) a profile URL points to, or None for other links."""
-    host = host_of(url).removeprefix("m.")
-    platform = SOCIAL_HOSTS.get(host)
+    platform = social_platform(url)
     if platform is None:
         return None
     segments = [s for s in urlsplit(url).path.split("/") if s]
+    if segments and segments[0] in NAME_PREFIXES.get(platform, set()):
+        segments = segments[1:]
     if not segments:
         return None
     first = segments[0]
-    if platform == "etsy" and first == "shop" and len(segments) > 1:
-        first = segments[1]
-    username = first.removeprefix("@")
-    if username.lower() in NON_PROFILE_SEGMENTS or not USERNAME.match(username):
+    if first in NOT_A_SELLER[platform] or first.lower() in SITE_CHROME_SEGMENTS:
         return None
-    return platform, username
+    username = first.removeprefix("@")
+    return (platform, username) if USERNAME.match(username) else None
 
 
 def is_link_in_bio(url: str) -> bool:
-    host = host_of(url)
-    return any(host == h or host.endswith(f".{h}") for h in LINK_IN_BIO_HOSTS)
+    return host_in(url, LINK_IN_BIO_HOSTS)
 
 
 def is_social_or_bio(url: str) -> bool:
-    return host_of(url).removeprefix("m.") in SOCIAL_HOSTS or is_link_in_bio(url)
+    return social_platform(url) is not None or is_link_in_bio(url)
 
 
 def profiles(data: PageData) -> set[tuple[str, str]]:

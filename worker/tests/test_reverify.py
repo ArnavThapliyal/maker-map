@@ -81,10 +81,12 @@ async def test_wrong_scope_re_extracts_shipping(
 ) -> None:
     serve_entity(web, CURRENT)
     serve_clay_studio(web)
-    search_results(web, [])
+    search = search_results(web, [])
 
     result = await rig.collector.reverify(reverify("wrong_scope"))
 
+    # A scope re-check reads only the site's pages; handle links are not re-confirmed.
+    assert search.call_count == 0
     draft = result["draft"]
     assert draft["shipping_scope"] == "international"
     # The old domestic ships_to list would contradict the new scope.
