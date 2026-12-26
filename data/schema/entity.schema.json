@@ -70,6 +70,7 @@
         "additionalProperties": false,
         "required": ["type", "created_at", "status"],
         "properties": {
+          "id": { "type": "integer", "minimum": 1, "description": "Assigned by the local database; ignored on import." },
           "type": { "enum": ["wrong_link", "dead_url", "wrong_scope", "other"] },
           "note": { "type": "string" },
           "created_at": { "type": "string", "format": "date-time" },

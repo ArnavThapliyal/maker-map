@@ -26,17 +26,25 @@ One schema covers both solo makers and websites/platforms. The source of truth i
 | `location` | `{city, lat, lng}` | no | City level only, never a street address |
 | `sources[]` | `{url, retrieved_at, method}` | yes, min 1 | `method`: `quick_add`, `web_search`, `site_crawl`, `ig_export`, `manual_fix` |
 | `link_confidence` | number 0–1 | no | How sure the collector is that the handles and website belong together |
-| `flags[]` | `{type, note, created_at, status}` | no | `type`: `wrong_link`, `dead_url`, `wrong_scope`, `other`; `status`: `open`, `rechecking`, `resolved`, `dismissed` |
+| `flags[]` | `{id, type, note, created_at, status}` | no | `id` is assigned by the local database and ignored on import; `type`: `wrong_link`, `dead_url`, `wrong_scope`, `other`; `status`: `open`, `rechecking`, `resolved`, `dismissed` |
 
 `single_state` requires `origin_region`. The schema enforces this with an `if`/`then` rule.
 
-## SQLite mapping (Stage 1)
+## SQLite mapping
+
+Defined in `api/src/maker_map_api/schema.sql`; all queries live in `api/src/maker_map_api/repository.py`.
 
 - `entities`: scalar fields; list fields (`categories`, `formats`, `size_options`, `ships_to`) as JSON columns, queried with `json_each`.
-- `handles`: `entity_id, platform, username, url`, unique on `(platform, username)` for de-duplication.
-- `sources`: `entity_id, url, retrieved_at, method`.
+- `handles`: `entity_id, position, platform, username, url`, unique on `(platform, username)` case-insensitively, so one handle can't belong to two entities.
+- `sources`: `entity_id, position, url, retrieved_at, method`.
 - `flags`: `id, entity_id, type, note, created_at, status`.
-- `entities_fts`: FTS5 virtual table over `name, usernames, bio, offering_summary, categories, formats`, kept in sync by triggers.
+- `entities_fts`: FTS5 table (porter stemming, diacritics removed) over `name, usernames, bio, offering_summary, categories, formats`. The repository rewrites an entity's row in the same transaction as every write, because the columns span the `handles` table too.
 - `jobs`: see [../architecture.md](../architecture.md).
+
+Child rows are deleted with their entity (`ON DELETE CASCADE`).
+
+Behaviour on write:
+- The API returns list fields as empty arrays when they are absent, and leaves out empty optional scalars.
+- A write that includes `flags` replaces the entity's flags. A replace (`PUT`) or a re-import that leaves `flags` out keeps the existing flags.
 
 The JSON schema is the exchange format (import/export and validation of LLM output). The tables are the storage format.
