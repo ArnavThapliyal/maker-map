@@ -1,0 +1,38 @@
+[project]
+name = "maker-map-worker"
+version = "0.1.0"
+description = "Collector worker for maker-map: claims Quick-Add and re-verification jobs from the API and submits draft records"
+license = "AGPL-3.0-only"
+requires-python = ">=3.11"
+dependencies = [
+    "extruct>=0.18.0",
+    "httpx>=0.29.0",
+    "jsonschema[format]>=4.26.0",
+    "pycountry>=26.2.16",
+    "trafilatura>=2.4.0",
+]
+
+[project.optional-dependencies]
+# Only for pages that need JavaScript; the worker runs without it. The Playwright pin
+# must match the browsers baked into the Docker base image.
+browser = [
+    "crawl4ai>=0.9.7",
+    "playwright==1.66.1",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.8",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -1,0 +1,183 @@
+import httpx
+import pytest
+import respx
+from conftest import NOMINATIM, Rig, fixture_html
+
+from maker_map_worker.config import Settings
+from maker_map_worker.extract import parse_page, profiles, social_profile
+from maker_map_worker.fetch import (
+    BlockedHost,
+    Fetcher,
+    FetchError,
+    Page,
+    RobotsDisallowed,
+    looks_like_js_shell,
+)
+from maker_map_worker.geocode import Geocoder
+from maker_map_worker.score import link_confidence
+
+
+async def test_robots_disallow_blocks_fetch_without_requesting_page(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/robots.txt").respond(
+        200, text=fixture_html("site/robots.txt")
+    )
+    page = web.get("https://example.com/private/orders.html").respond(
+        200, html="<html></html>"
+    )
+
+    with pytest.raises(RobotsDisallowed):
+        await rig.fetcher.get("https://example.com/private/orders.html")
+
+    assert page.called is False
+
+
+async def test_robots_403_disallows_everything(rig: Rig, web: respx.MockRouter) -> None:
+    web.get("https://example.net/robots.txt").respond(403)
+
+    assert await rig.fetcher.allowed("https://example.net/") is False
+
+
+async def test_robots_is_fetched_once_per_origin(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    robots = web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/a").respond(200, html="<html>a</html>")
+    web.get("https://example.com/b").respond(200, html="<html>b</html>")
+
+    await rig.fetcher.get("https://example.com/a")
+    await rig.fetcher.get("https://example.com/b")
+
+    assert robots.call_count == 1
+
+
+async def test_instagram_is_never_fetched(rig: Rig, web: respx.MockRouter) -> None:
+    route = web.get(url__regex=r".*instagram\.com.*").respond(200)
+
+    with pytest.raises(BlockedHost):
+        await rig.fetcher.get("https://m.instagram.com/example.studio/")
+
+    assert route.called is False
+
+
+async def test_server_errors_are_retried_then_reported_retryable(
+    settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    fetcher = Fetcher(Settings(**{**settings.__dict__, "fetch_retries": 2}), http)
+    web.get("https://example.com/robots.txt").respond(404)
+    page = web.get("https://example.com/").mock(
+        side_effect=[httpx.Response(503), httpx.Response(503), httpx.Response(503)]
+    )
+
+    with pytest.raises(FetchError) as caught:
+        await fetcher.get("https://example.com/")
+
+    assert page.call_count == 3
+    assert caught.value.retryable is True
+    assert caught.value.reason == "HTTP 503"
+
+
+async def test_404_is_not_retryable(rig: Rig, web: respx.MockRouter) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/gone").respond(404)
+
+    with pytest.raises(FetchError) as caught:
+        await rig.fetcher.get("https://example.com/gone")
+
+    assert caught.value.retryable is False
+
+
+def test_js_shell_detection() -> None:
+    shell = "<html><body><div id=root></div><script src=app.js></script></body></html>"
+    assert looks_like_js_shell(shell) is True
+    assert looks_like_js_shell(fixture_html("site/index.html")) is False
+    assert looks_like_js_shell("<html><body>short</body></html>") is False
+
+
+def test_profiles_come_from_links_and_same_as() -> None:
+    data = parse_page(
+        Page(
+            "https://example.com/",
+            200,
+            fixture_html("site/index.html"),
+            "2026-12-26T00:00:00Z",
+        )
+    )
+
+    assert profiles(data) == {("instagram", "example.studio")}
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://www.instagram.com/example.studio/", ("instagram", "example.studio")),
+        ("https://www.tiktok.com/@example.studio", ("tiktok", "example.studio")),
+        ("https://www.etsy.com/shop/ExampleShop", ("etsy", "ExampleShop")),
+        ("https://www.instagram.com/p/abc123/", None),
+        ("https://www.facebook.com/sharer.php?u=x", None),
+        ("https://www.instagram.com/", None),
+        ("https://example.com/instagram", None),
+    ],
+)
+def test_social_profile(url: str, expected: tuple[str, str] | None) -> None:
+    assert social_profile(url) == expected
+
+
+@pytest.mark.parametrize(
+    ("site_links", "bio_links", "expected"),
+    [(True, True, 0.9), (True, False, 0.6), (False, True, 0.6), (False, False, 0.3)],
+)
+def test_link_confidence(site_links: bool, bio_links: bool, expected: float) -> None:
+    assert link_confidence(site_links, bio_links) == expected
+
+
+async def test_geocoder_rounds_to_city_level_and_caches(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    route = web.get(f"{NOMINATIM}/search").respond(
+        200, json=[{"lat": "26.9124336", "lon": "75.7872709"}]
+    )
+    geocoder = Geocoder(NOMINATIM, http)
+
+    first = await geocoder.city("Jaipur", "IN")
+    second = await geocoder.city("jaipur", "in")
+
+    assert first == (26.91, 75.79)
+    assert second == (26.91, 75.79)
+    assert route.call_count == 1
+    assert route.calls[0].request.url.params["countrycodes"] == "in"
+
+
+async def test_geocoder_error_is_skipped(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    web.get(f"{NOMINATIM}/search").respond(500)
+
+    assert await Geocoder(NOMINATIM, http).city("Jaipur", "IN") is None
+
+
+async def test_redirect_to_instagram_is_not_followed(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/shop").respond(
+        301, headers={"Location": "https://www.instagram.com/example.studio/"}
+    )
+    instagram = web.get(url__regex=r".*instagram\.com.*").respond(200)
+
+    with pytest.raises(BlockedHost):
+        await rig.fetcher.get("https://example.com/shop")
+
+    assert instagram.called is False
+
+
+async def test_same_site_redirect_is_followed(rig: Rig, web: respx.MockRouter) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/old").respond(301, headers={"Location": "/new"})
+    web.get("https://example.com/new").respond(200, html="<html>new</html>")
+
+    page = await rig.fetcher.get("https://example.com/old")
+
+    assert page.url == "https://example.com/new"
+    assert page.html == "<html>new</html>"
