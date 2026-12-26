@@ -5,7 +5,9 @@ from pathlib import Path
 
 def connect(path: Path) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    # FastAPI may open a sync dependency in one threadpool thread and run the endpoint in
+    # another; each connection still serves one request at a time, so sharing is safe.
+    conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     # Per-connection setting; without it ON DELETE CASCADE is ignored.
     conn.execute("PRAGMA foreign_keys = ON")
