@@ -147,6 +147,22 @@ describe('EntityDrawer', () => {
     })
   })
 
+  it("defaults the duty currency to the seller's own currency", async () => {
+    mockFetch({
+      'GET /entities/e1': {
+        body: entity({ id: 'e1', origin_country: 'IN', shipping_scope: 'international', categories: ['perfume'] }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=e1')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+
+    expect(await screen.findByLabelText('Currency')).toHaveValue('INR')
+  })
+
   it('requires a non-empty item value before submitting a duty estimate', async () => {
     const fetchMock = mockFetch({
       'GET /entities/e1': {

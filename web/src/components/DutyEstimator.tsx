@@ -151,7 +151,11 @@ export function DutyEstimator({ entity }: { entity: Entity }) {
 
   const matched = meta.data ? findMatchedChapter(entity.categories, meta.data.category_chapters) : null
   const hsChapter = hsChapterChoice ?? matched?.chapter ?? ''
-  const currency = currencyChoice ?? meta.data?.currencies[0] ?? 'EUR'
+  // Prices on a seller's site are usually in the seller's own currency.
+  const originCurrency = meta.data?.countries.find((c) => c.code === entity.origin_country)?.currency
+  const defaultCurrency =
+    originCurrency && meta.data?.currencies.includes(originCurrency) ? originCurrency : meta.data?.currencies[0]
+  const currency = currencyChoice ?? defaultCurrency ?? 'EUR'
 
   const knownCodes = new Set(meta.data?.countries.map((c) => c.code) ?? [])
   const selectDestination =
