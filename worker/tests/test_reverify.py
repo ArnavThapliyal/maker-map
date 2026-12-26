@@ -87,6 +87,8 @@ async def test_wrong_scope_re_extracts_shipping(
 
     draft = result["draft"]
     assert draft["shipping_scope"] == "international"
+    # The old domestic ships_to list would contradict the new scope.
+    assert "ships_to" not in draft
     assert draft["handles"] == CURRENT["handles"]
     assert SCHEMA.errors(draft) == []
 

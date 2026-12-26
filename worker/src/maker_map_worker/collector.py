@@ -210,6 +210,13 @@ class Collector:
             for key in keys:
                 if fields.get(key):
                     record[key] = fields[key]
+            # A re-checked scope makes the old ships_to list stale when no new list was found.
+            if (
+                "ships_to" in keys
+                and fields.get("shipping_scope")
+                and not fields.get("ships_to")
+            ):
+                record.pop("ships_to", None)
             # The schema requires a region for single_state, even when only scope was re-checked.
             region = fields.get("origin_region")
             if (

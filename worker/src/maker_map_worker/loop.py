@@ -106,7 +106,7 @@ class Worker:
             log.info(
                 "job %s done (%s), draft %s",
                 job.id,
-                result.get("resolved_kind"),
+                result.get("resolved_kind") or job.kind,
                 draft_id,
             )
         except JobLost as exc:

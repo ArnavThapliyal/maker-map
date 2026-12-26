@@ -1,5 +1,14 @@
 # SearXNG settings for the collector. Mount at /etc/searxng/settings.yml.
-use_default_settings: true
+use_default_settings:
+  engines:
+    # ahmia and torch need Tor; the wiki and map engines require general.contact_url, which a
+    # local install has no real value for. None of them help find sellers.
+    remove:
+      - ahmia
+      - torch
+      - wikipedia
+      - wikidata
+      - openstreetmap
 
 general:
   instance_name: "maker-map search"
