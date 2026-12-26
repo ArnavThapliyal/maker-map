@@ -1,6 +1,6 @@
 # 03 Quick-Add and collector
 
-Stage: queue API in 1, inbox UI in 2, collector and Instagram export import in 3.
+Stage: queue API in 1, inbox UI in 2, collector in 3, Instagram export import in 4.
 
 ## Goal
 
@@ -48,13 +48,13 @@ Every page that resolves something adds an `evidence` entry `{url, method, retri
 Instagram blocks most logged-out access, and its terms forbid automated collection. Headless scraping of profiles breaks often and risks account and IP bans. So the collector:
 - does **not** log in to Instagram or fetch instagram.com profile pages;
 - resolves handles through the open web: search engine results, link-in-bio pages, and the seller's own site linking to the handle;
-- in Stage 3, imports your own Instagram "Saved" list from Meta's *Download your information* export (JSON). Each saved account becomes a Quick-Add item.
+- imports your own Instagram "Saved" list from Meta's *Download your information* export (JSON or HTML). The owner of each saved post, and each saved profile link, becomes a Quick-Add item; post and reel links themselves are never queued. Upload the file on the Quick-Add page; the worker's `ig_export_import` job reports how many handles it queued and what it skipped (see [worker/README.md](../../worker/README.md#what-a-job-does)).
 
 When nothing links to a handle on the open web, the record keeps the handle with low `link_confidence`, and the inbox says what could not be resolved.
 
 ## Data used / produced
 
-All entity fields; `sources[].method` is `quick_add`, `web_search` or `site_crawl` (`ig_export` for imports).
+All entity fields; `sources[].method` is `quick_add`, `web_search` or `site_crawl`. Handles from an Instagram export go through Quick-Add like pasted ones, so their sources use the same methods.
 
 ## API
 
@@ -64,8 +64,9 @@ Implemented (Stage 1):
 
 Implemented for the worker: `POST /jobs/claim`, `POST /jobs/{id}/heartbeat`, `POST /jobs/{id}/complete`, `POST /jobs/{id}/fail`, and draft review at `/drafts`. Shapes are in [architecture.md](../architecture.md#api-endpoints).
 
-Planned:
-- `POST /import/instagram-saved` (Stage 3)
+Instagram export (Stage 4):
+- `POST /imports/instagram-saved` with `{filename, content}` (a `.json` or `.html` file, up to 5 MB) returns 201 with the queued `ig_export_import` job.
+- `GET /jobs?kind=ig_export_import` lists those jobs with the payload shortened to `{filename, size}`; the file itself is only sent to the worker that claims the job.
 
 ## References
 

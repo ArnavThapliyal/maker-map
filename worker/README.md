@@ -1,6 +1,6 @@
 # worker
 
-Collector worker. It claims `quick_add` and `reverify` jobs from the API over HTTP, resolves the pasted handle or URL through the open web, and submits a schema-valid draft record for review. It never opens the SQLite file. Design: [docs/features/03-quick-add-and-collector.md](../docs/features/03-quick-add-and-collector.md) and [docs/features/04-flagging-and-verification.md](../docs/features/04-flagging-and-verification.md); job API shapes: [docs/architecture.md](../docs/architecture.md#job-lifecycle).
+Collector worker. It claims `quick_add`, `reverify` and `ig_export_import` jobs from the API over HTTP, resolves the pasted handle or URL through the open web, and submits a schema-valid draft record for review. It never opens the SQLite file. Design: [docs/features/03-quick-add-and-collector.md](../docs/features/03-quick-add-and-collector.md) and [docs/features/04-flagging-and-verification.md](../docs/features/04-flagging-and-verification.md); job API shapes: [docs/architecture.md](../docs/architecture.md#job-lifecycle).
 
 ## What a job does
 
@@ -23,9 +23,16 @@ Collector worker. It claims `quick_add` and `reverify` jobs from the API over HT
 
 The draft never includes `flags`, keeps the current `sources` and appends new ones. When nothing changes, the job completes without a draft, which reopens the flag.
 
+`ig_export_import` reads an Instagram "Saved" export uploaded from the Quick-Add page (`src/maker_map_worker/ig_import.py`):
+- JSON (`saved_saved_media`, `saved_saved_collections`): each item's `title` is the post owner's username; without one, a profile link in `string_map_data.*.href` is used.
+- HTML: a profile link gives its username; for a post or reel link, the nearest username-shaped text before it in the same entry is the owner.
+- Post, reel and highlight links never become Quick-Add lines (the profile rules in `src/maker_map_worker/extract.py`), names that are not valid usernames are skipped, and duplicates collapse case-insensitively.
+- Handles go to `POST /quick-add` as `@username` lines, 100 per request. A batch the API rejects with 422 is retried one line at a time and the rejected lines are skipped. A network or server error stops the import at that batch and the job still completes, so a retry never queues the earlier batches twice.
+- The job's `result.notes` read `queued N handles`, `skipped M links that are not profiles`, `skipped K duplicates`, one `rejected @x: <reason>` per rejected line, and `stopped early: ...` when it stopped. A file that cannot be parsed fails the job without retry.
+
 ## Job handling
 
-`src/maker_map_worker/loop.py` claims with `kinds: ["quick_add", "reverify"]`, renews the lease with a heartbeat every 60 seconds while working, and stops work without reporting when the API answers 404 or 409. A site that does not load, or that robots.txt rules out, does not fail the job: it completes as `unresolved` or without a draft, with a note. Failures are reported with `POST /jobs/{id}/fail`:
+`src/maker_map_worker/loop.py` claims with `kinds: ["quick_add", "reverify", "ig_export_import"]`, renews the lease with a heartbeat every 60 seconds while working, and stops work without reporting when the API answers 404 or 409. A site that does not load, or that robots.txt rules out, does not fail the job: it completes as `unresolved` or without a draft, with a note. Failures are reported with `POST /jobs/{id}/fail`:
 - retryable: network and HTTP errors while talking to the API during the job;
 - not retryable: bad payloads, an unknown job kind or flag type, a deleted entity, a draft the API rejects with 422, and unexpected errors.
 
@@ -42,6 +49,7 @@ Fetching uses a generic user agent, follows up to five redirects itself so each 
 | `LLM_BASE_URL` | `http://host.docker.internal:1234/v1` | OpenAI-compatible endpoint (LM Studio by default) |
 | `LLM_MODEL` | empty | Model name; empty means no-LLM mode |
 | `LLM_API_KEY` | empty | Sent as a bearer token when set |
+| `LLM_TIMEOUT` | `120` | Seconds to wait for one extraction call; must be a positive number or the worker exits at start |
 | `NOMINATIM_URL` | `https://nominatim.openstreetmap.org` | Geocoder; empty disables geocoding |
 | `WORKER_ID` | hostname and process id | Identifies this worker on claimed jobs |
 | `MAKER_MAP_SCHEMA` | `data/schema/entity.schema.json` in the repo root | Entity schema used to validate drafts |
@@ -78,4 +86,15 @@ uv run ruff check
 uv sync --extra browser && uvx pyright --pythonpath .venv/bin/python src
 ```
 
-Tests use no network: `respx` fakes the API, SearXNG, the LLM and sites, served from the HTML files in `tests/fixtures/`. Pyright needs the `browser` extra installed to resolve the lazy Crawl4AI import.
+Tests use no network: `respx` fakes the API, SearXNG, the LLM and sites, served from the HTML files in `tests/fixtures/`. `tests/test_llm.py` runs a `quick_add` job through the collector against a fake OpenAI-compatible server, checks the JSON-schema request, and covers the fallback after invalid JSON, a 500 and a timeout. Pyright needs the `browser` extra installed to resolve the lazy Crawl4AI import.
+
+## Check your LLM
+
+`scripts/llm_smoke.py` sends a bundled sample page through the extractor and prints the fields the model returned, or the error, exiting non-zero on failure:
+
+```sh
+uv run python scripts/llm_smoke.py --model <model id>              # LM Studio at http://localhost:1234/v1
+uv run python scripts/llm_smoke.py --base-url <url> --model <id> --api-key <key>
+```
+
+`--base-url`, `--model`, `--api-key` and `--timeout` default to `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` and `LLM_TIMEOUT`.

@@ -6,13 +6,13 @@ React + Vite + TypeScript dashboard for the maker-map API. It uses React Router 
 
 | Route | What it does |
 |---|---|
-| `/` | Search: keyword box plus facets (entity type, category, shipping scope, origin country, price tier, format). Filters live in the URL query string. Results are cards with a "flagged" badge for open flags. |
+| `/` | Search: keyword box plus facets (entity type, category, shipping scope, origin country, price tier, format). Filters live in the URL query string. Results are cards with a "flagged" badge for open flags. With "Natural language" ticked, the query goes to `POST /search/nl` and the filters it applied show as removable pills; if that call fails, the query runs as a keyword search with a notice. A "Recently viewed" strip lists the last records opened. |
 | `/websites` | `website_platform` entities in two tabs: International (`shipping_scope=international`) and Domestic (`shipping_scope=domestic`, grouped by country, then region for state-limited stores, with your country first). |
 | `/map` | MapLibre map of the current search results with clustered, scope-coloured points; entities without coordinates are listed beside it. Loaded on demand. |
-| `/quick-add` | Paste handles or URLs, one per line. Per-line 422 errors are shown against the line. Lists `quick_add` jobs (polling while any is queued or running) and pending Quick-Add drafts, each with a field-by-field diff and approve/reject. |
+| `/quick-add` | Paste handles or URLs, one per line. Per-line 422 errors are shown against the line. "Import IG Saved export" uploads a `.json` or `.html` export (5 MB at most). Lists `quick_add` and `ig_export_import` jobs with their notes (polling while any is queued or running) and pending Quick-Add drafts, each with a field-by-field diff and approve/reject. |
 | `/flags` | Flags grouped by status with dismiss/reopen, and pending re-verify drafts (drafts with a `flag_id`). |
 
-Any view opens the entity drawer through the `entity` query key (`?entity=<id>`). The drawer shows the full record and a flag dialog that calls `POST /entities/{id}/flags`.
+Any view opens the entity drawer through the `entity` query key (`?entity=<id>`). The drawer shows the full record, a flag dialog that calls `POST /entities/{id}/flags`, and a collapsed import-duty estimator (`src/components/DutyEstimator.tsx`). Opening it records a view with `POST /recent`.
 
 ## Code layout
 

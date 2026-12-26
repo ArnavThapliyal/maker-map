@@ -1,6 +1,6 @@
 # 01 Dashboard and search
 
-Stage: keyword search API in 1, dashboard in 2, natural-language search in 4.
+Stage: keyword search API in 1, dashboard in 2, natural-language search and recently viewed in 4.
 
 ## Goal
 
@@ -17,26 +17,27 @@ The dashboard is the main screen. It lets you find a seller again, or find a new
 
 - One search box above a facet sidebar: category, shipping scope, origin country, price tier, formats. Results appear as cards.
 - A card shows: name, entity type, handles (IG and others), website, city and country, shipping scope badge, a one-line offering summary, formats, size options, price tier, and a "flagged" badge if the record has open flags. Clicking a card opens the full record with bio and sources.
-- Natural-language path, when an LLM is configured:
-  1. The API sends the query to the LLM, asking for structured output that matches a fixed JSON schema: `{keywords, categories[], origin_country?, shipping_scope?, ships_to?, price_tier?, formats[]}`. "Don't care about import costs" maps to no `ships_to` restriction; "cheap" maps to `price_tier: budget`.
-  2. The parsed filters appear as editable chips. Facets the user picks override the LLM's chips.
-  3. SQLite runs FTS5 `MATCH` on the keywords plus `WHERE` filters, ranked by `bm25()` and boosted by `link_confidence`.
-- Without an LLM, or if the call fails or times out, the raw query runs as FTS5 keywords and a note says that NL parsing was skipped.
-- A recently viewed list is kept in the database, so it survives restarts.
+- With "Natural language" ticked, the query goes to `POST /search/nl` (`api/src/maker_map_api/nl.py`):
+  1. With `LLM_MODEL` set, the API asks the LLM for strict JSON-schema output `{keywords, entity_type, category, shipping_scope, origin_country, price_tier, format}` within `LLM_TIMEOUT` seconds. Invalid fields are dropped. A category or format that no entity uses goes back into the keywords. "Don't care about import costs" maps to `shipping_scope: international`; "cheap" maps to `price_tier: budget`.
+  2. Without an LLM, or when the call fails, times out or returns no filters, a rule-based parser runs instead. It maps country names and demonyms to `origin_country`, price words to `price_tier`, shipping phrases to `shipping_scope`, and the first word that names a category or format already in the index to that filter. It drops stopwords and keeps the rest as keywords. A note under the search box says why the LLM was skipped.
+  3. Filters ticked in the sidebar override the parsed ones.
+  4. SQLite runs FTS5 `MATCH` on the keywords plus `WHERE` filters, ranked by `bm25()`, then `link_confidence`, then name. Each keyword is quoted, so query text can't act as FTS5 syntax.
+  5. When nothing matches, the API retries: first without keywords that match no record under the filters; then relaxing one parsed filter at a time (format, category, price tier, entity type, shipping scope, origin country); then keywords only. The note names what was dropped.
+- The filters that ran come back as `applied_filters` and show as pills. Removing a pill re-runs the plain `GET /entities` search with the remaining filters, which returns the same list the NL search would.
+- If `POST /search/nl` itself fails, the dashboard runs the query as a keyword search and says so.
+- A "Recently viewed" strip above the results lists the last records opened in the drawer. It is kept in the database, so it survives restarts.
 
 ## Data used
 
-Entity fields from [07-entity-data-schema.md](07-entity-data-schema.md). FTS5 indexes `name`, handles' `username`, `bio`, `offering_summary`, `categories`, `formats`.
+Entity fields from [07-entity-data-schema.md](07-entity-data-schema.md). FTS5 indexes `name`, handles' `username`, `bio`, `offering_summary`, `categories`, `formats`. Recently viewed records are rows in `recent_views`, removed with their entity.
 
 ## API
 
-Implemented (Stage 1):
 - `GET /entities?q=&entity_type=&category=&shipping_scope=&origin_country=&price_tier=&format=&limit=&offset=`: keyword search plus filters, returns a list of records
 - `GET /entities/{id}`
-
-Planned:
-- Stage 4: an NL search response that also returns `applied_filters` and `nl_parsed`
-- Stage 2: `GET /recent`
+- `POST /search/nl` `{query, filters?, limit?, offset?}`: returns `{results, applied_filters, parser, note}`. `parser` is `llm` or `rules`; `applied_filters` always has the keys `q`, `entity_type`, `category`, `shipping_scope`, `origin_country`, `price_tier` and `format`, null when unused.
+- `POST /recent` `{entity_id}`: 204, or 404 for an unknown entity. Viewing a record again moves it to the front; the latest 50 are kept.
+- `GET /recent?limit=` (1–50, default 10): the most recently viewed records, newest first.
 
 ## References
 
@@ -48,5 +49,5 @@ Product-level search, prices of individual items, user accounts.
 
 ## Open questions
 
-- Does a local 7–8B model in LM Studio parse filters reliably, or should a smaller fixed prompt with few-shot examples be the default?
+- Does a small local model in LM Studio parse filters reliably, or should a fixed prompt with few-shot examples be the default? With `google/gemma-4-e4b`, "handmade wood furniture, don't care about import costs" parsed to category furniture and international shipping.
 - Should we add synonym expansion (e.g. "scent" → "perfume", "fragrance") in FTS or leave it to the LLM?

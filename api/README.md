@@ -1,6 +1,6 @@
 # api
 
-FastAPI service over a single SQLite file: entity CRUD, keyword search with filters, the Quick-Add job queue, the worker job API (claim, heartbeat, complete, fail), draft review and flags. Every entity write is validated against `data/schema/entity.schema.json`.
+FastAPI service over a single SQLite file: entity CRUD, keyword and natural-language search, recently viewed records, the Quick-Add job queue and Instagram export upload, the worker job API (claim, heartbeat, complete, fail), draft review, flags and the import-duty estimator. Every entity write is validated against `data/schema/entity.schema.json`.
 
 ## Run
 
@@ -40,6 +40,11 @@ The loader validates each file, upserts the valid ones, prints `N loaded, M fail
 |---|---|
 | `MAKER_MAP_DB` | `maker-map.db` in the repo's `var/` folder (created on first run) |
 | `MAKER_MAP_SCHEMA` | `data/schema/entity.schema.json` in the repo root |
+| `MAKER_MAP_DUTY_DIR` | `data/duty/` in the repo root: the duty estimator's snapshots |
+| `LLM_BASE_URL` | `http://localhost:1234/v1` (LM Studio); Compose sets `http://host.docker.internal:1234/v1` |
+| `LLM_MODEL` | empty: NL search uses the rule-based parser |
+| `LLM_API_KEY` | empty; sent as a bearer token when set |
+| `LLM_TIMEOUT` | `20` seconds per NL parse; a non-positive or non-numeric value falls back to 20 |
 
 ## Test
 
@@ -52,7 +57,9 @@ uv run pytest
 ## Layout
 
 - `src/maker_map_api/main.py`: app factory and route mounting
-- `src/maker_map_api/routes/`: one module each for entities, flags, the job queue, and drafts
+- `src/maker_map_api/routes/`: one module each for entities, flags, the job queue and Instagram upload, drafts, NL search, recently viewed, and duty
+- `src/maker_map_api/nl.py`: NL query parsing (LLM or rules) and the zero-result retries
+- `src/maker_map_api/duty.py`: loads `data/duty/` and computes estimates
 - `src/maker_map_api/repository.py`: all SQL
 - `src/maker_map_api/schema.sql`: tables and the FTS5 index
 - `src/maker_map_api/db.py`: connections and migrations, including columns added to existing databases

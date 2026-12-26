@@ -13,30 +13,46 @@ Give a rough idea of the duty and tax you'd pay ordering from a seller in anothe
 
 ## Behaviour
 
-Inputs: origin country (pre-filled from the entity), destination country (remembered), category (pre-filled, mapped to an HS chapter, editable), item value, shipping cost, currency.
+The estimator is a collapsed "Import duty estimator" section inside the entity drawer (`web/src/components/DutyEstimator.tsx`), so it stays out of the main discovery view.
 
-Steps, each shown with its source and data date:
-1. Map the category to an HS chapter using a local lookup table (e.g. wooden furniture → chapter 94, essential oils and perfumes → 33, jewellery → 71, honey → 04).
-2. Convert value and shipping into the destination currency with Frankfurter (ECB rates).
-3. Work out the customs value: CIF or FOB, depending on the destination country's rule.
-4. If the value is below the destination's de minimis threshold, duty is 0 (some countries still charge VAT/GST).
-5. Duty = MFN rate for the HS chapter × customs value.
-6. VAT/GST = rate × (customs value + duty), following the destination's rule.
-7. Add a typical courier clearance/handling fee, if known.
-8. Total = item + shipping + duty + tax + fees.
+Inputs: destination country (remembered in the browser's local storage), HS chapter (pre-filled from the entity's first category that maps to one, editable), item value, shipping cost and currency. The origin country and the seller's shipping scope come from the entity.
 
-Every result carries a visible note: "Rough estimate. Actual duty depends on exact HS code, trade agreements, declared value and the courier."
+The API (`api/src/maker_map_api/duty.py`) answers with one of four kinds:
+
+| Kind | When | Result |
+|---|---|---|
+| `estimate` | The countries differ and rules exist for the destination and chapter | Every step with its amount and source, plus totals |
+| `domestic` | Origin and destination are the same country | Item plus shipping, and a note that no import duty applies |
+| `not_shipped` | The seller is `domestic_only` or `single_state` and the countries differ | "This seller ships only within <country>." and no totals |
+| `unsupported` | No rules for the destination, or no MFN rate for the chapter | A message naming what is missing, and no totals |
+
+The steps of an `estimate`, each shown with its source link:
+1. HS chapter, from the request or the category map.
+2. Currency conversion into the destination currency from the ECB snapshot.
+3. Customs value: CIF (item + shipping) or FOB (item only), following the destination's rule.
+4. De minimis check: duty is 0 at or below the destination's duty threshold. Tax has its own threshold and a flag for whether it still applies below the duty threshold (the UK, the EU and Australia charge VAT/GST from the first unit).
+5. Customs duty = MFN rate for the chapter × customs value. For the EU countries in the snapshot, a parcel at or below EUR 150 pays the flat EUR 3 low-value duty instead (in force from 2026-07-01), converted into the destination currency.
+6. VAT/GST = rate × (item + shipping + duty). Shipping is in the tax base even where duty is charged on the FOB value (GB, AU, US, CA).
+7. Clearance fee, when the snapshot has a typical courier fee.
+8. Landed total = item + shipping + duty + tax + fees.
+
+Amounts are rounded to 2 decimals. Every response carries the snapshot's `effective_date` and the disclaimer "Rough estimate. Actual duty depends on exact HS code, trade agreements, declared value and the courier.", which the panel shows next to the result.
 
 ## Data used
 
-Static JSON snapshots, added to the data folder in Stage 4, with source and date fields:
-- HS chapters (datasets/harmonized-system)
-- MFN average rate per country per HS chapter (World Bank WITS, cross-checked against WTO)
-- De minimis thresholds and VAT/GST rates per country (compiled from official customs sources, each with a link)
+Static JSON snapshots, each with `effective_date` and `sources`:
+- `data/duty/hs_chapters.json`: the HS chapters maker categories fall into (honey, perfume, soap and candles, leather, wood, apparel, textiles, ceramics, jewellery, furniture, toys, miscellaneous).
+- `data/duty/category_chapters.json`: category name to HS chapter.
+- `data/duty/country_rules.json`: for AU, CA, DE, ES, FR, GB, IN, IT, JP, NL, SE, SG and US: currency, valuation basis, duty and tax de minimis, tax name and rate, whether tax applies below the duty threshold, and the clearance fee. The US entry reflects the suspension of the $800 de minimis on 2025-08-29, and US estimates carry a warning that additional tariffs on top of MFN may apply depending on the origin country. The EU entries carry the `low_value_flat_duty` rule.
+- `data/duty/mfn_rates.json`: MFN simple-average rate per country per chapter (World Bank WITS, WTO tariff profiles, national tariff schedules).
+- `data/duty/fx_rates.json`: ECB euro reference rates (as served by Frankfurter) with their date.
 
-## API (planned)
+Several MFN averages, tax rates and fees are approximations of chapter-level schedules; each such value says so in its `note` field. The API reads the folder from `MAKER_MAP_DUTY_DIR` (default `data/duty/`).
 
-- `POST /duty/estimate` returns a step-by-step breakdown
+## API
+
+- `GET /duty/meta`: `effective_date`, `disclaimer`, `countries` (`code`, `name`, `currency`), `currencies`, `chapters`, `category_chapters`.
+- `POST /duty/estimate`: `{origin_country, destination_country, hs_chapter?, category?, shipping_scope?, item_value, shipping_cost, currency}`. Returns 200 with `kind`, `message`, `steps[]` (`label`, `detail`, `amount`, `source`), `totals` (`item`, `shipping`, `duty`, `tax`, `fees`, `total`, or null), `currency`, `exchange_rate`, `effective_date`, `disclaimer` and `warnings`. 422 for an unknown chapter or currency, or when neither `hs_chapter` nor a mapped `category` is given.
 
 ## References
 
@@ -44,8 +60,8 @@ datasets/harmonized-system, World Bank WITS, WTO Tariff & Trade Data, Frankfurte
 
 ## Out of scope
 
-Preferential rates under trade agreements, exact 6–10 digit HS classification, excise duties, restricted or prohibited items.
+Preferential rates under trade agreements, exact 6–10 digit HS classification, excise duties, restricted or prohibited items, live exchange rates.
 
 ## Open questions
 
-- How often should the tariff snapshot be refreshed, and should a script do it?
+- How often should the tariff and FX snapshot be refreshed, and should a script do it?

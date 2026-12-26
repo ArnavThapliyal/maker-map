@@ -10,7 +10,7 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 | `api` | Python FastAPI (uv) | Search and ranking, NL query parsing via the LLM, entity CRUD, flags, the job queue and draft review; the only process that opens the database |
 | `worker` | Python, Crawl4AI / Playwright, trafilatura, extruct | Claims collector and re-verification jobs from the API and submits draft records |
 | `searxng` | SearXNG | Self-hosted metasearch for the collector, so no search API key is needed |
-| Database | SQLite (WAL mode), one file in `var/` | Entities, FTS5 index, flags, jobs |
+| Database | SQLite (WAL mode), one file in `var/` | Entities, FTS5 index, flags, jobs, drafts, recently viewed |
 | LLM | Any OpenAI-compatible endpoint (outside Compose) | Query parsing and field extraction |
 
 ## Compose services
@@ -25,7 +25,7 @@ searxng  SearXNG (pinned tag)        internal :8080 only; worker/searxng/setting
 ```
 
 - `api` has a health check on `GET /health` (a Python one-liner, as the slim image has no curl); `web` and `worker` start once it is healthy.
-- `worker` gets `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` from the shell or a `.env` file, maps `host.docker.internal` to the host gateway so LM Studio on the host is reachable on Linux too, and has 60 seconds to finish its current job on `docker compose stop`.
+- `api` and `worker` both get `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` from the shell or a `.env` file: the API for natural-language search, the worker for extraction. `LLM_TIMEOUT` (default 20 seconds) reaches only the API, because an extraction call takes longer; the worker uses its own 120-second default. Both map `host.docker.internal` to the host gateway so LM Studio on the host is reachable on Linux too. The worker has 60 seconds to finish its current job on `docker compose stop`.
 - `searxng` takes its secret key from `SEARXNG_SECRET`, which overrides `server.secret_key` in the mounted settings file.
 
 Only `api` opens the SQLite file; the worker reads and writes through the HTTP endpoints below, so there is one writer and one place that validates records. The LLM is reached through `host.docker.internal` (LM Studio on the host) or over the internet (hosted APIs).
@@ -64,8 +64,8 @@ queued → running → done      (result stored; a draft is created if the worke
 Job kinds:
 - `quick_add`: resolve a pasted handle or URL into a draft entity (feature 03).
 - `reverify`: re-run the collector steps related to a flag (feature 04).
+- `ig_export_import`: turn an uploaded Instagram "Saved" export into Quick-Add items (feature 03).
 - `link_check`: periodic dead-URL check (planned).
-- `ig_export_import`: process an Instagram "Saved" export (planned).
 
 ## Drafts
 
@@ -89,7 +89,13 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `PUT /entities/{id}` | Full replace after validation; 404 if missing, 422 if the body id differs |
 | `DELETE /entities/{id}` | 204; removes handles, sources, flags and the search row |
 | `POST /quick-add` | `{"items": [...]}`, 1–100 non-blank lines; 201 with one queued `quick_add` job per item. If any line is unusable, the whole batch is rejected (422) and nothing is queued. |
-| `GET /jobs` | Filters: `kind`, `status` |
+| `GET /jobs` | Filters: `kind`, `status`. An `ig_export_import` job's payload is listed as `{filename, size}`. |
+| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job |
+| `POST /search/nl` | `{"query", "filters"?, "limit"?, "offset"?}`; `{results, applied_filters, parser, note}` (see the search path below) |
+| `POST /recent` | `{"entity_id"}`; 204, 404 for an unknown entity. Keeps the latest 50. |
+| `GET /recent` | `limit` (1–50, default 10); recently viewed records, newest first |
+| `GET /duty/meta` | Countries, currencies, HS chapters, the category-to-chapter map, `effective_date` and the disclaimer |
+| `POST /duty/estimate` | Step-by-step duty, tax and fee estimate; `kind` is `estimate`, `domestic`, `not_shipped` or `unsupported` (feature 06) |
 | `POST /entities/{id}/flags` | `{"type", "note"?}`; 201 with the open flag and its queued `reverify` job |
 | `GET /flags` | Filter: `status`; each flag includes `entity_id` and `entity_name` |
 | `PATCH /flags/{id}` | `{"status"}`: `open`, `rechecking`, `resolved` or `dismissed` |
@@ -106,8 +112,13 @@ Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/
 
 ## Search path
 
-Keyword search, as implemented in Stage 1:
+Keyword search:
 1. `GET /entities?q=...` splits the query into words and quotes each one, so user input can't be read as FTS5 operators. A query with no words is ignored.
 2. SQLite runs FTS5 `MATCH` (all words must match; porter stemming, so `decant` finds `decants`) with the filters as `WHERE` clauses. Results are ordered by `bm25()`, then by `link_confidence`, then by name.
 
-Natural-language search (Stage 4) will put an LLM step in front: the API asks the LLM for structured output (filters and keywords) against a fixed JSON schema, falls back to plain keywords if no LLM is configured or the call fails, and returns the filters it used so the UI can show and edit them.
+Natural-language search (`POST /search/nl`, `api/src/maker_map_api/nl.py`) puts a parsing step in front of the same query:
+1. With `LLM_MODEL` set, the LLM turns the query into keywords and filters through strict JSON-schema output; otherwise, or when the call fails or times out, a rule-based parser does it. `parser` in the response says which one ran.
+2. The filters run through `GET /entities`'s own search function, so `applied_filters` in the response reproduces the results on `GET /entities`.
+3. With no results, the API drops keywords that match nothing, then relaxes one parsed filter at a time, then falls back to keywords only, and says what it dropped in `note`.
+
+Feature 01 has the details.
