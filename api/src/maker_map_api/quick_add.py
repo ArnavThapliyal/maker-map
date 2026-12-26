@@ -41,7 +41,8 @@ def normalise(item: str) -> dict[str, JsonValue]:
         return _from_url(url, text)
 
     if DOMAIN.match(text) and len(text.rsplit(".", 1)[1]) <= MAX_TLD_LENGTH:
-        return _website(text.lower(), f"https://{text.lower()}", text)
+        domain = text.lower()
+        return _website(domain, f"https://{domain}", text)
 
     return _handle(text, text)
 

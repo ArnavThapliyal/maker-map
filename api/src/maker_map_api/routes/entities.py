@@ -21,6 +21,14 @@ def _validated(validator: Validator, body: JsonValue) -> EntityRecord:
     return cast(EntityRecord, body)
 
 
+def _not_found(entity_id: str) -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, f"entity {entity_id!r} not found")
+
+
+def _conflict(exc: repository.ConflictError) -> HTTPException:
+    return HTTPException(status.HTTP_409_CONFLICT, str(exc))
+
+
 @router.get("")
 def list_entities(
     conn: Conn,
@@ -53,9 +61,7 @@ def get_entity(conn: Conn, entity_id: str) -> EntityRecord:
     try:
         return repository.get_entity(conn, entity_id)
     except repository.NotFoundError:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"entity {entity_id!r} not found"
-        ) from None
+        raise _not_found(entity_id) from None
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -66,7 +72,7 @@ def create_entity(
     try:
         return repository.create_entity(conn, record)
     except repository.ConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        raise _conflict(exc) from None
 
 
 @router.put("/{entity_id}")
@@ -87,11 +93,9 @@ def replace_entity(
     try:
         return repository.replace_entity(conn, record)
     except repository.NotFoundError:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"entity {entity_id!r} not found"
-        ) from None
+        raise _not_found(entity_id) from None
     except repository.ConflictError as exc:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from None
+        raise _conflict(exc) from None
 
 
 @router.delete("/{entity_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -99,7 +103,5 @@ def delete_entity(conn: Conn, entity_id: str) -> Response:
     try:
         repository.delete_entity(conn, entity_id)
     except repository.NotFoundError:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, f"entity {entity_id!r} not found"
-        ) from None
+        raise _not_found(entity_id) from None
     return Response(status_code=status.HTTP_204_NO_CONTENT)

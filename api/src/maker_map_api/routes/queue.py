@@ -7,6 +7,7 @@ from .. import repository
 from ..deps import Conn
 from ..quick_add import QuickAddError, normalise
 from ..records import JobStatus
+from ..validation import ValidationIssue
 
 router = APIRouter(tags=["queue"])
 
@@ -18,7 +19,7 @@ class QuickAddIn(BaseModel):
 @router.post("/quick-add", status_code=status.HTTP_201_CREATED)
 def quick_add(conn: Conn, body: QuickAddIn) -> list[repository.JobRow]:
     payloads: list[JsonValue] = []
-    issues: list[dict[str, str]] = []
+    issues: list[ValidationIssue] = []
     for index, item in enumerate(body.items):
         try:
             payloads.append(normalise(item))

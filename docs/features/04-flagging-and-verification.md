@@ -29,11 +29,12 @@ Fix bad records from inside the dashboard, without editing the database by hand.
 
 `flags[]`, `sources[]`, `link_confidence`, the `jobs` table.
 
-## API (planned)
+## API
 
-- `POST /entities/{id}/flags` with `{type, note}`
+Implemented (Stage 1):
+- `POST /entities/{id}/flags` with `{type, note}` creates an open flag and a queued `reverify` job
 - `GET /flags?status=open`
-- `POST /flags/{flag_id}/resolve`, `POST /flags/{flag_id}/dismiss`
+- `PATCH /flags/{flag_id}` with `{status}` resolves, dismisses or reopens a flag
 
 ## References
 

@@ -25,9 +25,9 @@ Two sections:
 
 `entity_type`, `shipping_scope`, `origin_country`, `origin_region`, `ships_to`, plus the card fields.
 
-## API (planned)
+## API
 
-- `GET /platforms?scope=international|domestic&country=&category=`
+Served by the Stage 1 list endpoint: `GET /entities?entity_type=website_platform&shipping_scope=international` for the first section, and `...&shipping_scope=domestic` for the second (it matches both `domestic_only` and `single_state`).
 
 ## References
 

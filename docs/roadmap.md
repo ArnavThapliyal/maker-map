@@ -14,4 +14,4 @@ Development happens in six stages (0–5). Each stage ends with something you ca
 ## Status
 
 - Stage 0: done.
-- Stage 1: in progress.
+- Stage 1: done. The API is in `api/`; see [api/README.md](../api/README.md).

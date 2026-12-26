@@ -4,7 +4,7 @@ A local-first, self-hosted discovery engine for small sellers and makers: solo w
 
 maker-map indexes the **people and stores**, not their products. A record holds a seller's bio, socials, website, city, shipping scope and a short summary of what they offer (categories, formats, sizes, price tier). You click out to their site to browse and buy.
 
-> Status: **Stage 0**, docs and skeleton only. There is no runnable app yet. See [docs/roadmap.md](docs/roadmap.md).
+> Status: **Stage 1**. The local API and database work; the dashboard arrives in Stage 2. See [docs/roadmap.md](docs/roadmap.md).
 
 ## What it is for
 
@@ -42,7 +42,15 @@ Details are in [docs/architecture.md](docs/architecture.md).
 
 ### Quick start
 
-Not available yet. The Docker Compose setup and its config file arrive in Stage 1.
+The API runs today; the dashboard comes in Stage 2.
+
+```sh
+docker compose up --build api
+docker compose exec api uv run --no-sync python -m maker_map_api.load /app/data/schema/examples/maker.json
+curl 'http://localhost:8000/entities?q=oak'
+```
+
+API docs are at http://localhost:8000/docs. For a local run without Docker, and for tests, see [api/README.md](api/README.md).
 
 ### Bring your own LLM
 

@@ -1,3 +1,57 @@
 # api
 
-Python FastAPI service for search, entities, flags and job enqueueing over SQLite. Empty until Stage 1. Design: [docs/architecture.md](../docs/architecture.md).
+FastAPI service over a single SQLite file: entity CRUD, keyword search with filters, the Quick-Add job queue and flags. Every entity write is validated against `data/schema/entity.schema.json`.
+
+## Run
+
+With Docker, from the repo root:
+
+```sh
+docker compose up --build api
+```
+
+Locally, from `api/` (needs [uv](https://github.com/astral-sh/uv)):
+
+```sh
+uv run uvicorn --factory maker_map_api.main:create_app --port 8000
+```
+
+Interactive API docs are served at http://localhost:8000/docs.
+
+## Load records
+
+```sh
+uv run python -m maker_map_api.load ../data/schema/examples/*.json
+```
+
+Inside the container:
+
+```sh
+docker compose exec api uv run --no-sync python -m maker_map_api.load /app/data/schema/examples/maker.json
+```
+
+The loader validates each file, upserts the valid ones, prints `N loaded, M failed`, and exits with 1 if any file failed.
+
+## Configuration
+
+| Variable | Default |
+|---|---|
+| `MAKER_MAP_DB` | `maker-map.db` in the repo's `var/` folder (created on first run) |
+| `MAKER_MAP_SCHEMA` | `data/schema/entity.schema.json` in the repo root |
+
+## Test
+
+```sh
+uv run pytest
+```
+
+## Layout
+
+- `src/maker_map_api/main.py`: app factory and route mounting
+- `src/maker_map_api/routes/`: one module each for entities, flags, and the Quick-Add queue
+- `src/maker_map_api/repository.py`: all SQL
+- `src/maker_map_api/schema.sql`: tables and the FTS5 index
+- `src/maker_map_api/quick_add.py`: turns pasted handles and URLs into job payloads
+- `src/maker_map_api/load.py`: JSON file loader
+
+Endpoints are listed in [docs/architecture.md](../docs/architecture.md#api-endpoints).

@@ -1,10 +1,10 @@
 import json
 from pathlib import Path
-from typing import TypedDict
 
 from jsonschema import Draft202012Validator
 from jsonschema.exceptions import ValidationError
 from pydantic import JsonValue
+from typing_extensions import TypedDict
 
 
 class ValidationIssue(TypedDict):

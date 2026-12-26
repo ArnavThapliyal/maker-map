@@ -95,10 +95,8 @@ def upsert_entity(
 def delete_entity(conn: sqlite3.Connection, entity_id: str) -> None:
     with conn:
         conn.execute("DELETE FROM entities_fts WHERE entity_id = ?", (entity_id,))
-        if (
-            conn.execute("DELETE FROM entities WHERE id = ?", (entity_id,)).rowcount
-            == 0
-        ):
+        cursor = conn.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
+        if cursor.rowcount == 0:
             raise NotFoundError(entity_id)
 
 
@@ -164,10 +162,8 @@ def _fts_query(q: str | None) -> str | None:
 
 
 def _exists(conn: sqlite3.Connection, entity_id: str) -> bool:
-    return (
-        conn.execute("SELECT 1 FROM entities WHERE id = ?", (entity_id,)).fetchone()
-        is not None
-    )
+    row = conn.execute("SELECT 1 FROM entities WHERE id = ?", (entity_id,)).fetchone()
+    return row is not None
 
 
 def _write(
@@ -370,12 +366,10 @@ def set_flag_status(
     conn: sqlite3.Connection, flag_id: int, status: FlagStatus
 ) -> FlagRow:
     with conn:
-        if (
-            conn.execute(
-                "UPDATE flags SET status = ? WHERE id = ?", (status, flag_id)
-            ).rowcount
-            == 0
-        ):
+        cursor = conn.execute(
+            "UPDATE flags SET status = ? WHERE id = ?", (status, flag_id)
+        )
+        if cursor.rowcount == 0:
             raise NotFoundError(str(flag_id))
     return _get_flag(conn, flag_id)
 

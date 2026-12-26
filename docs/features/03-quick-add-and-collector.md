@@ -44,10 +44,13 @@ When nothing links to a handle on the open web, the record keeps the handle with
 
 All entity fields; `sources[].method` is `quick_add`, `web_search` or `site_crawl` (`ig_export` for imports).
 
-## API (planned)
+## API
 
-- `POST /quick-add` with `{items: string[]}` returns the jobs
+Implemented (Stage 1):
+- `POST /quick-add` with `{items: string[]}` returns the queued jobs. Their payloads say whether each line was read as a handle, a social URL or a website.
 - `GET /jobs?kind=quick_add`
+
+Planned:
 - `POST /import/instagram-saved` (Stage 3)
 
 ## References

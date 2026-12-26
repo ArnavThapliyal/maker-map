@@ -15,7 +15,7 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 
 ## Compose services
 
-The Docker Compose file is written in Stage 1. Its layout:
+`docker-compose.yml` currently defines only `api`. The full layout, with services added in Stages 2–3:
 
 ```
 web      React/Vite dashboard        host :5173  → api
@@ -46,7 +46,7 @@ flowchart LR
 
 ## Job lifecycle
 
-Jobs live in a `jobs` table: `id, kind, payload, status, attempts, error, created_at, updated_at`.
+Jobs live in a `jobs` table: `id, kind, payload, status, attempts, error, created_at, updated_at`. In Stage 1 the API only enqueues `quick_add` and `reverify` jobs; nothing processes them until the Stage 3 worker exists.
 
 ```
 queued → running → done
@@ -61,9 +61,30 @@ Job kinds:
 
 The worker claims a job with a single `UPDATE ... WHERE status='queued' ... RETURNING` statement, so two workers can't take the same job.
 
+## API endpoints
+
+Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 with `detail: [{path, message}]`.
+
+| Method and path | Behaviour |
+|---|---|
+| `GET /health` | `{"status": "ok"}` |
+| `GET /entities` | Filters: `q`, `entity_type`, `category`, `shipping_scope`, `origin_country`, `price_tier`, `format`, `limit` (1–200, default 50), `offset`. `shipping_scope=domestic` matches `domestic_only` and `single_state`. |
+| `GET /entities/{id}` | One record, or 404 |
+| `POST /entities` | Validates against the schema; 201, 409 if the id or a handle is already taken |
+| `PUT /entities/{id}` | Full replace after validation; 404 if missing, 422 if the body id differs |
+| `DELETE /entities/{id}` | 204; removes handles, sources, flags and the search row |
+| `POST /quick-add` | `{"items": [...]}`, 1–100 non-blank lines; 201 with one queued `quick_add` job per item. If any line is unusable, the whole batch is rejected (422) and nothing is queued. |
+| `GET /jobs` | Filters: `kind`, `status` |
+| `POST /entities/{id}/flags` | `{"type", "note"?}`; 201 with the open flag and its queued `reverify` job |
+| `GET /flags` | Filter: `status`; each flag includes `entity_id` and `entity_name` |
+| `PATCH /flags/{id}` | `{"status"}`: `open`, `rechecking`, `resolved` or `dismissed` |
+
+Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. The collector re-checks this guess.
+
 ## Search path
 
-1. The dashboard sends the raw query and any active filters to `GET /search`.
-2. If an LLM is configured, the API asks it for structured output (filters and keywords) against a fixed JSON schema. If no LLM is configured, or the call fails, it uses the raw query as keywords.
-3. SQLite runs FTS5 `MATCH` with the filters as `WHERE` clauses, ordered by `bm25()` and boosted by `link_confidence`.
-4. The API returns the results along with the filters it used, so the UI can show and edit them.
+Keyword search, as implemented in Stage 1:
+1. `GET /entities?q=...` splits the query into words and quotes each one, so user input can't be read as FTS5 operators. A query with no words is ignored.
+2. SQLite runs FTS5 `MATCH` (all words must match; porter stemming, so `decant` finds `decants`) with the filters as `WHERE` clauses. Results are ordered by `bm25()`, then by `link_confidence`, then by name.
+
+Natural-language search (Stage 4) will put an LLM step in front: the API asks the LLM for structured output (filters and keywords) against a fixed JSON schema, falls back to plain keywords if no LLM is configured or the call fails, and returns the filters it used so the UI can show and edit them.

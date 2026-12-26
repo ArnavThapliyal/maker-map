@@ -28,11 +28,15 @@ The dashboard is the main screen. It lets you find a seller again, or find a new
 
 Entity fields from [07-entity-data-schema.md](07-entity-data-schema.md). FTS5 indexes `name`, handles' `username`, `bio`, `offering_summary`, `categories`, `formats`.
 
-## API (planned)
+## API
 
-- `GET /search?q=&category=&shipping_scope=&origin_country=&price_tier=&format=` returns `{results[], applied_filters, nl_parsed: bool}`
+Implemented (Stage 1):
+- `GET /entities?q=&entity_type=&category=&shipping_scope=&origin_country=&price_tier=&format=&limit=&offset=`: keyword search plus filters, returns a list of records
 - `GET /entities/{id}`
-- `GET /recent`
+
+Planned:
+- Stage 4: an NL search response that also returns `applied_filters` and `nl_parsed`
+- Stage 2: `GET /recent`
 
 ## References
 
