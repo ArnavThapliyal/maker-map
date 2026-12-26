@@ -15,13 +15,17 @@ Fix bad records from inside the dashboard, without editing the database by hand.
 ## Behaviour
 
 - Each card and record page has a flag button. A dialog asks for a type (`wrong_link`, `dead_url`, `wrong_scope`, `other`) and an optional note.
-- A flag adds an entry to the entity's `flags[]` with status `open`, then queues a `reverify` job, which moves the flag to `rechecking`.
+- A flag adds an entry to the entity's `flags[]` with status `open` and queues a `reverify` job. When a worker claims the job, the flag moves to `rechecking`.
 - Re-verification runs only the collector steps relevant to the flag type:
   - `wrong_link`: re-resolve the links (steps 2–3, 6 in feature 03) and drop any handle that isn't confirmed.
   - `dead_url`: re-fetch the URL; if it is still dead, search for a new site.
   - `wrong_scope`: re-fetch the shipping/FAQ pages and re-extract `shipping_scope` and `ships_to`.
   - `other`: run the full pipeline again, with the note added to the LLM prompt.
-- The outcome is shown as a diff of old and new values. You accept it (flag becomes `resolved`) or dismiss it (flag becomes `dismissed`). Manual corrections are saved with `sources[].method = manual_fix`.
+- The outcome is a pending draft targeting the flagged entity, shown as a diff against the current record:
+  - approve: the record is replaced, its flags are kept, and the flag becomes `resolved`;
+  - reject: the record is unchanged and the flag returns to `open`;
+  - if the job finds nothing new, or fails for good, the flag returns to `open` as well.
+- You can still dismiss a flag directly (`PATCH /flags/{id}`). Manual corrections are saved with `sources[].method = manual_fix`.
 - Records with open flags show a "flagged" badge and rank lower in search.
 - A periodic `link_check` job sends HEAD/GET requests to websites and handle URLs and opens `dead_url` flags automatically.
 
@@ -35,6 +39,7 @@ Implemented (Stage 1):
 - `POST /entities/{id}/flags` with `{type, note}` creates an open flag and a queued `reverify` job
 - `GET /flags?status=open`
 - `PATCH /flags/{flag_id}` with `{status}` resolves, dismisses or reopens a flag
+- `GET /drafts/{id}`, `POST /drafts/{id}/approve`, `POST /drafts/{id}/reject` review the re-verification result
 
 ## References
 

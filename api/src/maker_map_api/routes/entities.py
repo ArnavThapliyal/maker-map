@@ -1,4 +1,4 @@
-from typing import Annotated, Literal, cast
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response, status
 from pydantic import JsonValue
@@ -6,19 +6,11 @@ from pydantic import JsonValue
 from .. import repository
 from ..deps import Conn, Validator
 from ..records import EntityRecord
-from ..validation import validate_record
+from ..validation import require_valid
 
 router = APIRouter(prefix="/entities", tags=["entities"])
 
 ScopeFilter = Literal["international", "domestic_only", "single_state", "domestic"]
-
-
-def _validated(validator: Validator, body: JsonValue) -> EntityRecord:
-    issues = validate_record(validator, body)
-    if issues:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=issues)
-    # Safe: the body has just passed the entity JSON schema that EntityRecord mirrors.
-    return cast(EntityRecord, body)
 
 
 def _not_found(entity_id: str) -> HTTPException:
@@ -68,7 +60,7 @@ def get_entity(conn: Conn, entity_id: str) -> EntityRecord:
 def create_entity(
     conn: Conn, validator: Validator, body: Annotated[JsonValue, Body()]
 ) -> EntityRecord:
-    record = _validated(validator, body)
+    record = require_valid(validator, body)
     try:
         return repository.create_entity(conn, record)
     except repository.ConflictError as exc:
@@ -79,7 +71,7 @@ def create_entity(
 def replace_entity(
     conn: Conn, validator: Validator, entity_id: str, body: Annotated[JsonValue, Body()]
 ) -> EntityRecord:
-    record = _validated(validator, body)
+    record = require_valid(validator, body)
     if record["id"] != entity_id:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

@@ -10,6 +10,9 @@ SourceMethod = Literal[
     "quick_add", "web_search", "site_crawl", "ig_export", "manual_fix"
 ]
 JobStatus = Literal["queued", "running", "done", "failed"]
+DraftStatus = Literal["pending", "approved", "rejected"]
+# What the collector decided a Quick-Add line really was, after the re-check.
+ResolvedKind = Literal["handle", "social_url", "website", "unresolved"]
 
 
 class Handle(TypedDict):

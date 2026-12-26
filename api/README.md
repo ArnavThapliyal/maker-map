@@ -1,6 +1,6 @@
 # api
 
-FastAPI service over a single SQLite file: entity CRUD, keyword search with filters, the Quick-Add job queue and flags. Every entity write is validated against `data/schema/entity.schema.json`.
+FastAPI service over a single SQLite file: entity CRUD, keyword search with filters, the Quick-Add job queue, the worker job API (claim, heartbeat, complete, fail), draft review and flags. Every entity write is validated against `data/schema/entity.schema.json`.
 
 ## Run
 
@@ -48,10 +48,11 @@ uv run pytest
 ## Layout
 
 - `src/maker_map_api/main.py`: app factory and route mounting
-- `src/maker_map_api/routes/`: one module each for entities, flags, and the Quick-Add queue
+- `src/maker_map_api/routes/`: one module each for entities, flags, the job queue, and drafts
 - `src/maker_map_api/repository.py`: all SQL
 - `src/maker_map_api/schema.sql`: tables and the FTS5 index
+- `src/maker_map_api/db.py`: connections and migrations, including columns added to existing databases
 - `src/maker_map_api/quick_add.py`: turns pasted handles and URLs into job payloads
 - `src/maker_map_api/load.py`: JSON file loader
 
-Endpoints are listed in [docs/architecture.md](../docs/architecture.md#api-endpoints).
+Endpoints are listed in [docs/architecture.md](../docs/architecture.md#api-endpoints). The API allows browser requests from the Vite dev server at `http://localhost:5173`.

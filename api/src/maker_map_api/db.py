@@ -12,6 +12,23 @@ def connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+# CREATE TABLE IF NOT EXISTS leaves a Stage 1 jobs table without these columns.
+_JOB_COLUMNS_ADDED_IN_STAGE_2 = {
+    "claimed_by": "TEXT",
+    "lease_expires_at": "TEXT",
+    "result": "TEXT",
+}
+
+
+def _add_missing_columns(
+    conn: sqlite3.Connection, table: str, columns: dict[str, str]
+) -> None:
+    present = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, sql_type in columns.items():
+        if name not in present:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {sql_type}")
+
+
 def migrate(path: Path) -> None:
     ddl = files("maker_map_api").joinpath("schema.sql").read_text(encoding="utf-8")
     conn = connect(path)
@@ -19,5 +36,6 @@ def migrate(path: Path) -> None:
         # WAL lets the API read while the Stage 3 worker writes; it persists in the file.
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(ddl)
+        _add_missing_columns(conn, "jobs", _JOB_COLUMNS_ADDED_IN_STAGE_2)
     finally:
         conn.close()

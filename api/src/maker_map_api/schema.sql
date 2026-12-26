@@ -57,13 +57,31 @@ CREATE TABLE IF NOT EXISTS jobs (
     attempts   INTEGER NOT NULL DEFAULT 0,
     error      TEXT,
     created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    claimed_by       TEXT,
+    lease_expires_at TEXT,
+    result           TEXT
+);
+
+-- Collector output waits here for review; entities change only when a draft is approved.
+CREATE TABLE IF NOT EXISTS drafts (
+    id               INTEGER PRIMARY KEY,
+    job_id           INTEGER NOT NULL REFERENCES jobs(id),
+    target_entity_id TEXT,
+    flag_id          INTEGER,
+    record           TEXT NOT NULL,
+    link_confidence  REAL,
+    status           TEXT NOT NULL DEFAULT 'pending',
+    review_note      TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_handles_entity ON handles(entity_id);
 CREATE INDEX IF NOT EXISTS idx_sources_entity ON sources(entity_id);
 CREATE INDEX IF NOT EXISTS idx_flags_entity ON flags(entity_id);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status, kind);
+CREATE INDEX IF NOT EXISTS idx_drafts_status ON drafts(status);
 
 -- Rewritten by repository._refresh_fts on every entity write: its columns span the
 -- handles table too, which plain triggers on entities would miss.

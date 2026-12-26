@@ -7,8 +7,8 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 | Component | Tech | Responsibility |
 |---|---|---|
 | `web` | React + Vite, React Router (library mode), TanStack Query, MapLibre GL JS | Dashboard, Websites view, Map view, Quick-Add inbox, flag dialogs, settings |
-| `api` | Python FastAPI (uv) | Search and ranking, NL query parsing via the LLM, entity CRUD, flags, enqueueing jobs |
-| `worker` | Python, Crawl4AI / Playwright, trafilatura, extruct | Runs collector and re-verification jobs |
+| `api` | Python FastAPI (uv) | Search and ranking, NL query parsing via the LLM, entity CRUD, flags, the job queue and draft review; the only process that opens the database |
+| `worker` | Python, Crawl4AI / Playwright, trafilatura, extruct | Claims collector and re-verification jobs from the API and submits draft records |
 | `searxng` | SearXNG | Self-hosted metasearch for the collector, so no search API key is needed |
 | Database | SQLite (WAL mode), one file in `var/` | Entities, FTS5 index, flags, jobs |
 | LLM | Any OpenAI-compatible endpoint (outside Compose) | Query parsing and field extraction |
@@ -20,12 +20,12 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 ```
 web      React/Vite dashboard        host :5173  → api
 api      FastAPI                     host :8000  → sqlite volume, LLM endpoint
-worker   collector (Playwright img)  no ports    → polls jobs table; calls searxng, LLM, sqlite volume
+worker   collector (Playwright img)  no ports    → claims jobs from api; calls searxng, LLM
 searxng  SearXNG                     internal :8080 only
-volume   ./var  (maker-map.db)       mounted into api and worker
+volume   ./var  (maker-map.db)       mounted into api only
 ```
 
-`api` and `worker` share the SQLite file. WAL mode lets the API keep reading while the worker writes. The LLM is reached through `host.docker.internal` (LM Studio on the host) or over the internet (hosted APIs).
+Only `api` opens the SQLite file; the worker reads and writes through the HTTP endpoints below, so there is one writer and one place that validates records. The LLM is reached through `host.docker.internal` (LM Studio on the host) or over the internet (hosted APIs).
 
 ## Data flow
 
@@ -36,34 +36,46 @@ flowchart LR
     api -->|NL query → filters| llm[(LLM endpoint)]
     api <--> db[(SQLite + FTS5)]
     api -->|insert job| db
-    worker -->|poll jobs| db
+    worker -->|claim job, submit draft| api
     worker --> searxng[SearXNG]
     worker --> sites[Seller sites, link-in-bio pages]
     worker -->|extract fields| llm
     worker --> nominatim[Nominatim]
-    worker -->|upsert entity + sources| db
+    web -->|approve draft| api
 ```
 
 ## Job lifecycle
 
-Jobs live in a `jobs` table: `id, kind, payload, status, attempts, error, created_at, updated_at`. In Stage 1 the API only enqueues `quick_add` and `reverify` jobs; nothing processes them until the Stage 3 worker exists.
+Jobs live in the `jobs` table: `id, kind, payload, status, attempts, error, result, claimed_by, lease_expires_at, created_at, updated_at`. The API enqueues `quick_add` and `reverify` jobs; a worker claims them over HTTP (`api/src/maker_map_api/routes/queue.py`).
 
 ```
-queued → running → done
-                 ↘ failed  (retried with backoff up to N attempts, then left failed with error)
+queued → running → done      (result stored; a draft is created if the worker sent one)
+           │   ↘ queued      (retryable failure, fewer than 3 attempts)
+           ↘ failed          (non-retryable failure, 3rd attempt, or lease expired on the 3rd attempt)
 ```
+
+- `POST /jobs/claim` takes the oldest job that is `queued`, or `running` with an expired lease, in one `UPDATE … RETURNING`, so two workers can't take the same job. Each claim adds 1 to `attempts` and sets a 10-minute lease.
+- The worker renews the lease with `POST /jobs/{id}/heartbeat` while it works. A worker that stops renewing loses the job to the next claim.
+- Heartbeat, complete and fail answer 409 unless the job is `running` under the caller's `worker_id`.
 
 Job kinds:
-- `quick_add`: resolve a pasted handle or URL into an entity (feature 03).
+- `quick_add`: resolve a pasted handle or URL into a draft entity (feature 03).
 - `reverify`: re-run the collector steps related to a flag (feature 04).
-- `link_check`: periodic dead-URL check.
-- `ig_export_import`: process an Instagram "Saved" export (Stage 3).
+- `link_check`: periodic dead-URL check (planned).
+- `ig_export_import`: process an Instagram "Saved" export (planned).
 
-The worker claims a job with a single `UPDATE ... WHERE status='queued' ... RETURNING` statement, so two workers can't take the same job.
+## Drafts
+
+Collector output never goes straight into `entities`. `POST /jobs/{id}/complete` validates `result.draft` against the entity schema and stores it in `drafts` with status `pending`. The draft's `target_entity_id` is the entity it would replace:
+1. the `entity_id` of a `reverify` job;
+2. otherwise an entity with the same id, the same handle (platform and username), or the same website host (ignoring `www.`);
+3. otherwise none, and approving creates a new entity.
+
+Approving writes the record in one transaction (under the target's id when there is one), keeps the entity's existing flags, and resolves the linked flag. Rejecting leaves the entity unchanged and reopens the linked flag. Search and `GET /entities` never show pending drafts.
 
 ## API endpoints
 
-Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 with `detail: [{path, message}]`.
+Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 with `detail: [{path, message}]`. CORS allows the Vite dev server origins `http://localhost:5173` and `http://127.0.0.1:5173` (`api/src/maker_map_api/config.py`).
 
 | Method and path | Behaviour |
 |---|---|
@@ -78,8 +90,16 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `POST /entities/{id}/flags` | `{"type", "note"?}`; 201 with the open flag and its queued `reverify` job |
 | `GET /flags` | Filter: `status`; each flag includes `entity_id` and `entity_name` |
 | `PATCH /flags/{id}` | `{"status"}`: `open`, `rechecking`, `resolved` or `dismissed` |
+| `POST /jobs/claim` | `{"worker_id", "kinds"?}`; 200 with the job, now `running`, or 204 when nothing is claimable. Claiming a `reverify` job moves its flag to `rechecking`. |
+| `POST /jobs/{id}/heartbeat` | `{"worker_id"}`; renews the lease. 404 if missing, 409 if not owned. |
+| `POST /jobs/{id}/complete` | `{"worker_id", "result": {"resolved_kind"?, "evidence": [{url, method, retrieved_at}], "notes": [], "draft"?}}`; 200 with `{job, draft}`. An invalid draft is 422 with paths under `$.result.draft` and the job stays running. A `reverify` job completed without a draft reopens its flag. |
+| `POST /jobs/{id}/fail` | `{"worker_id", "error", "retryable"}`; requeues if retryable and under 3 attempts, otherwise `failed` and the linked flag reopens. |
+| `GET /drafts` | Filter: `status` (`pending`, `approved`, `rejected`) |
+| `GET /drafts/{id}` | `{draft, current}`, where `current` is the target entity, for a diff |
+| `POST /drafts/{id}/approve` | 200 with the published entity; 409 on a handle or id conflict, a deleted target, or a draft already reviewed |
+| `POST /drafts/{id}/reject` | `{"note"?}`; 200 with the rejected draft; 409 if already reviewed |
 
-Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. The collector re-checks this guess.
+Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. The collector re-checks this guess and reports what it found in `result.resolved_kind` (see feature 03).
 
 ## Search path
 

@@ -39,7 +39,8 @@ Defined in `api/src/maker_map_api/schema.sql`; all queries live in `api/src/make
 - `sources`: `entity_id, position, url, retrieved_at, method`.
 - `flags`: `id, entity_id, type, note, created_at, status`.
 - `entities_fts`: FTS5 table (porter stemming, diacritics removed) over `name, usernames, bio, offering_summary, categories, formats`. The repository rewrites an entity's row in the same transaction as every write, because the columns span the `handles` table too.
-- `jobs`: see [../architecture.md](../architecture.md).
+- `jobs`: see [../architecture.md](../architecture.md#job-lifecycle).
+- `drafts`: collector output awaiting review, stored as a schema-valid record in JSON with its `target_entity_id` and linked `flag_id`; see [../architecture.md](../architecture.md#drafts).
 
 Child rows are deleted with their entity (`ON DELETE CASCADE`).
 

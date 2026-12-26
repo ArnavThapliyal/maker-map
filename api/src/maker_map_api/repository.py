@@ -5,11 +5,22 @@ import re
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from urllib.parse import urlsplit
+
 from pydantic import JsonValue
 from typing_extensions import TypedDict
 
-from .records import EntityRecord, Flag, FlagStatus, FlagType, Handle, Location, Source
+from .records import (
+    DraftStatus,
+    EntityRecord,
+    Flag,
+    FlagStatus,
+    FlagType,
+    Handle,
+    Location,
+    Source,
+)
 
 # Filter value used by the Websites view: covers both domestic scopes.
 DOMESTIC = "domestic"
@@ -43,6 +54,30 @@ class JobRow(TypedDict):
     error: str | None
     created_at: str
     updated_at: str
+    claimed_by: str | None
+    lease_expires_at: str | None
+    result: JsonValue
+
+
+class DraftRow(TypedDict):
+    id: int
+    job_id: int
+    target_entity_id: str | None
+    flag_id: int | None
+    record: EntityRecord
+    link_confidence: float | None
+    status: str
+    review_note: str | None
+    created_at: str
+    updated_at: str
+
+
+class JobOwnershipError(Exception):
+    """The job is not running under the calling worker (finished, reclaimed or never claimed)."""
+
+
+MAX_ATTEMPTS = 3
+LEASE = timedelta(minutes=10)
 
 
 @dataclass(frozen=True)
@@ -449,6 +484,276 @@ def _job_row(row: sqlite3.Row) -> JobRow:
         "status": row["status"],
         "attempts": row["attempts"],
         "error": row["error"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "claimed_by": row["claimed_by"],
+        "lease_expires_at": row["lease_expires_at"],
+        "result": json.loads(row["result"]) if row["result"] is not None else None,
+    }
+
+
+def claim_job(
+    conn: sqlite3.Connection,
+    worker_id: str,
+    kinds: list[str] | None,
+    now: Clock = utc_now,
+) -> JobRow | None:
+    """Take the oldest queued job, or a running one whose worker stopped renewing its lease."""
+    current = now()
+    lease_expires_at = _plus(current, LEASE)
+    kind_sql = ""
+    kind_params: list[str] = []
+    if kinds:
+        kind_sql = f" AND kind IN ({', '.join('?' for _ in kinds)})"
+        kind_params = list(kinds)
+    with conn:
+        # A job whose worker died on its last allowed attempt would otherwise be reclaimed forever.
+        conn.execute(
+            "UPDATE jobs SET status = 'failed', error = 'lease expired on final attempt', "
+            "claimed_by = NULL, lease_expires_at = NULL, updated_at = ? "
+            "WHERE status = 'running' AND lease_expires_at < ? AND attempts >= ?",
+            (current, current, MAX_ATTEMPTS),
+        )
+        row = conn.execute(
+            "UPDATE jobs SET status = 'running', attempts = attempts + 1, claimed_by = ?, "
+            "lease_expires_at = ?, updated_at = ? "
+            "WHERE id = (SELECT id FROM jobs WHERE "
+            "(status = 'queued' OR (status = 'running' AND lease_expires_at < ?))"
+            f"{kind_sql} ORDER BY id LIMIT 1) RETURNING *",
+            [worker_id, lease_expires_at, current, current, *kind_params],
+        ).fetchone()
+        if row is None:
+            return None
+        job = _job_row(row)
+        _set_linked_flag(conn, _flag_id_of(job["payload"]), "rechecking")
+    return job
+
+
+def heartbeat_job(
+    conn: sqlite3.Connection, job_id: int, worker_id: str, now: Clock = utc_now
+) -> JobRow:
+    current = now()
+    with conn:
+        _require_owned(conn, job_id, worker_id)
+        conn.execute(
+            "UPDATE jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ?",
+            (_plus(current, LEASE), current, job_id),
+        )
+    return _get_job(conn, job_id)
+
+
+def complete_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    worker_id: str,
+    result: JsonValue,
+    draft: EntityRecord | None,
+    now: Clock = utc_now,
+) -> tuple[JobRow, DraftRow | None]:
+    current = now()
+    draft_id: int | None = None
+    with conn:
+        job = _require_owned(conn, job_id, worker_id)
+        conn.execute(
+            "UPDATE jobs SET status = 'done', result = ?, error = NULL, claimed_by = NULL, "
+            "lease_expires_at = NULL, updated_at = ? WHERE id = ?",
+            (json.dumps(result), current, job_id),
+        )
+        flag_id = _flag_id_of(job["payload"])
+        if draft is None:
+            # Nothing new was found: hand the flag back to the user.
+            _set_linked_flag(conn, flag_id, "open")
+        else:
+            draft_id = _row_id(
+                conn.execute(
+                    "INSERT INTO drafts (job_id, target_entity_id, flag_id, record, link_confidence, "
+                    "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        job_id,
+                        _draft_target(conn, job["payload"], draft),
+                        flag_id,
+                        json.dumps(draft),
+                        draft.get("link_confidence"),
+                        current,
+                        current,
+                    ),
+                ).lastrowid
+            )
+    created = _get_draft(conn, draft_id) if draft_id is not None else None
+    return _get_job(conn, job_id), created
+
+
+def fail_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    worker_id: str,
+    error: str,
+    retryable: bool,
+    now: Clock = utc_now,
+) -> JobRow:
+    current = now()
+    with conn:
+        job = _require_owned(conn, job_id, worker_id)
+        requeue = retryable and job["attempts"] < MAX_ATTEMPTS
+        conn.execute(
+            "UPDATE jobs SET status = ?, error = ?, claimed_by = NULL, lease_expires_at = NULL, "
+            "updated_at = ? WHERE id = ?",
+            ("queued" if requeue else "failed", error, current, job_id),
+        )
+        if not requeue:
+            _set_linked_flag(conn, _flag_id_of(job["payload"]), "open")
+    return _get_job(conn, job_id)
+
+
+def _require_owned(conn: sqlite3.Connection, job_id: int, worker_id: str) -> JobRow:
+    row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(str(job_id))
+    job = _job_row(row)
+    if job["status"] != "running" or job["claimed_by"] != worker_id:
+        raise JobOwnershipError(
+            f"job {job_id} is not running under worker {worker_id!r}"
+        )
+    return job
+
+
+def _plus(timestamp: str, delta: timedelta) -> str:
+    moved = datetime.fromisoformat(timestamp) + delta
+    return moved.astimezone(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def _flag_id_of(payload: JsonValue) -> int | None:
+    if isinstance(payload, dict):
+        flag_id = payload.get("flag_id")
+        if isinstance(flag_id, int):
+            return flag_id
+    return None
+
+
+def _set_linked_flag(
+    conn: sqlite3.Connection, flag_id: int | None, status: FlagStatus
+) -> None:
+    if flag_id is not None:
+        conn.execute("UPDATE flags SET status = ? WHERE id = ?", (status, flag_id))
+
+
+def _draft_target(
+    conn: sqlite3.Connection, payload: JsonValue, draft: EntityRecord
+) -> str | None:
+    """The published entity a draft would replace, so approving never creates a duplicate."""
+    if isinstance(payload, dict):
+        entity_id = payload.get("entity_id")
+        if isinstance(entity_id, str) and _exists(conn, entity_id):
+            return entity_id
+    if _exists(conn, draft["id"]):
+        return draft["id"]
+    for handle in draft.get("handles", []):
+        row = conn.execute(
+            "SELECT entity_id FROM handles WHERE platform = ? AND username = ?",
+            (handle["platform"], handle["username"]),
+        ).fetchone()
+        if row is not None:
+            return row["entity_id"]
+    website = draft.get("website")
+    if website:
+        host = _host(website)
+        for row in conn.execute(
+            "SELECT id, website FROM entities WHERE website LIKE ?", (f"%{host}%",)
+        ):
+            if _host(row["website"]) == host:
+                return row["id"]
+    return None
+
+
+def _host(url: str) -> str:
+    host = (urlsplit(url).hostname or "").lower()
+    return host.removeprefix("www.")
+
+
+def list_drafts(conn: sqlite3.Connection, status: DraftStatus | None) -> list[DraftRow]:
+    sql = "SELECT * FROM drafts"
+    params: tuple[str, ...] = ()
+    if status:
+        sql += " WHERE status = ?"
+        params = (status,)
+    return [_draft_row(r) for r in conn.execute(sql + " ORDER BY id", params)]
+
+
+def get_draft(conn: sqlite3.Connection, draft_id: int) -> DraftRow:
+    return _get_draft(conn, draft_id)
+
+
+def approve_draft(
+    conn: sqlite3.Connection, draft_id: int, now: Clock = utc_now
+) -> EntityRecord:
+    current = now()
+    with conn:
+        draft = _pending_draft(conn, draft_id)
+        record = draft["record"]
+        # Flags belong to the published record; a draft must not erase or replace them.
+        record.pop("flags", None)
+        target = draft["target_entity_id"]
+        if target is None:
+            if _exists(conn, record["id"]):
+                raise ConflictError(f"entity {record['id']!r} already exists")
+        else:
+            if not _exists(conn, target):
+                raise ConflictError(f"target entity {target!r} was deleted")
+            record["id"] = target
+        _write(conn, record, current, keep_flags=True)
+        _set_linked_flag(conn, draft["flag_id"], "resolved")
+        _set_draft_status(conn, draft_id, "approved", None, current)
+    return get_entity(conn, record["id"])
+
+
+def reject_draft(
+    conn: sqlite3.Connection, draft_id: int, note: str | None, now: Clock = utc_now
+) -> DraftRow:
+    current = now()
+    with conn:
+        draft = _pending_draft(conn, draft_id)
+        _set_linked_flag(conn, draft["flag_id"], "open")
+        _set_draft_status(conn, draft_id, "rejected", note, current)
+    return _get_draft(conn, draft_id)
+
+
+def _pending_draft(conn: sqlite3.Connection, draft_id: int) -> DraftRow:
+    draft = _get_draft(conn, draft_id)
+    if draft["status"] != "pending":
+        raise ConflictError(f"draft {draft_id} is already {draft['status']}")
+    return draft
+
+
+def _set_draft_status(
+    conn: sqlite3.Connection,
+    draft_id: int,
+    status: DraftStatus,
+    note: str | None,
+    now: str,
+) -> None:
+    conn.execute(
+        "UPDATE drafts SET status = ?, review_note = ?, updated_at = ? WHERE id = ?",
+        (status, note, now, draft_id),
+    )
+
+
+def _get_draft(conn: sqlite3.Connection, draft_id: int) -> DraftRow:
+    row = conn.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(str(draft_id))
+    return _draft_row(row)
+
+
+def _draft_row(row: sqlite3.Row) -> DraftRow:
+    return {
+        "id": row["id"],
+        "job_id": row["job_id"],
+        "target_entity_id": row["target_entity_id"],
+        "flag_id": row["flag_id"],
+        "record": json.loads(row["record"]),
+        "link_confidence": row["link_confidence"],
+        "status": row["status"],
+        "review_note": row["review_note"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }

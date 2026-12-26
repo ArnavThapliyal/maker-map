@@ -3,6 +3,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -25,6 +26,30 @@ def canonical(record: dict) -> dict:
     for flag in out["flags"]:
         flag.pop("id", None)
     return out
+
+
+WORKER = "worker-a"
+
+
+def new_maker() -> dict:
+    """A maker that matches nothing already in the seeded index."""
+    record = load_example("maker")
+    record.update(
+        id="example-new-maker",
+        name="New Maker",
+        website="https://new-maker.example.org/",
+        handles=[{"platform": "instagram", "username": "new.maker"}],
+    )
+    record.pop("flags", None)
+    return record
+
+
+def queue_one(client: TestClient, item: str = "@new.maker") -> int:
+    return client.post("/quick-add", json={"items": [item]}).json()[0]["id"]
+
+
+def claim(client: TestClient, worker: str = WORKER, **extra: object) -> httpx.Response:
+    return client.post("/jobs/claim", json={"worker_id": worker, **extra})
 
 
 @pytest.fixture

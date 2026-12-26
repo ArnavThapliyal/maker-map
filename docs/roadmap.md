@@ -15,3 +15,4 @@ Development happens in six stages (0–5). Each stage ends with something you ca
 
 - Stage 0: done.
 - Stage 1: done. The API is in `api/`; see [api/README.md](../api/README.md).
+- Stage 2/3 contract: done. CORS for the dashboard, the worker job API and draft review are in the API; see [architecture.md](architecture.md#job-lifecycle).

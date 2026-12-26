@@ -17,7 +17,7 @@ Build the index without manual data entry. You paste a handle or URL, and the wo
 Quick-Add inbox:
 - Accepts one item per line: a bare handle, `@handle`, an Instagram or other social URL, or a website/domain.
 - Each item becomes a `quick_add` job. The inbox shows its status (queued, running, done, failed) and links to the resulting record.
-- If a matching entity already exists (same website domain or handle), the job updates that record instead of creating a duplicate.
+- The worker's result becomes a pending draft. The inbox shows it next to the current record, if one matches (same id, handle or website host), and you approve or reject it. Approving a matched draft replaces that record instead of creating a duplicate. See [Drafts](../architecture.md#drafts).
 
 Collector pipeline (worker):
 1. **Normalise input**: work out the platform and username, or the domain.
@@ -27,9 +27,19 @@ Collector pipeline (worker):
 5. **LLM extraction**: send the fetched text to the LLM with a JSON-schema response format that matches the entity schema. The prompt tells it to leave a field empty when the text does not support it.
 6. **Cross-link and score**: set `link_confidence`: high when the handle's link-in-bio points to the site *and* the site links back to the handle, medium for a one-way link, low when the match comes only from search results.
 7. **Geocode**: send the city and country to Nominatim (at most 1 request/second, cached), storing only city-level coordinates.
-8. **Validate and upsert**: validate against `data/schema/entity.schema.json`; write the entity and its `sources[]`, and update FTS5.
+8. **Submit a draft**: send the record to `POST /jobs/{id}/complete`. The API validates it against `data/schema/entity.schema.json` and stores it as a pending draft; nothing is published until you approve it.
 
 Politeness: obey each site's robots rules, rate-limit each domain, use a generic user agent, set timeouts, and retry with backoff.
+
+## Re-checking the input guess
+
+The API's Quick-Add guess (`handle`, `social_url` or `website`, from `api/src/maker_map_api/quick_add.py`) is only a starting point. The worker confirms or corrects it and reports `result.resolved_kind`:
+- `handle`: search for the handle on the open web. If the raw text has the form `name.word` and that domain answers DNS and HTTP 200, treat it as a website instead.
+- `website`: fetch the site, follow its link-in-bio and social links, and record which handles it links to.
+- `social_url`: the platform and username come from the URL; confirm them with a search hit or a link from the seller's site.
+- `unresolved`: nothing on the open web confirms the input. The job completes with notes and no draft, or with a low-confidence draft that keeps only the handle.
+
+Every page that resolves something adds an `evidence` entry `{url, method, retrieved_at}`; the draft's `sources[]` come from these. `link_confidence` follows step 6: 0.9 for a two-way link, 0.6 for a one-way link, 0.3 when the match comes only from search results.
 
 ## Instagram constraints
 
@@ -49,6 +59,8 @@ All entity fields; `sources[].method` is `quick_add`, `web_search` or `site_craw
 Implemented (Stage 1):
 - `POST /quick-add` with `{items: string[]}` returns the queued jobs. Their payloads say whether each line was read as a handle, a social URL or a website.
 - `GET /jobs?kind=quick_add`
+
+Implemented for the worker: `POST /jobs/claim`, `POST /jobs/{id}/heartbeat`, `POST /jobs/{id}/complete`, `POST /jobs/{id}/fail`, and draft review at `/drafts`. Shapes are in [architecture.md](../architecture.md#api-endpoints).
 
 Planned:
 - `POST /import/instagram-saved` (Stage 3)

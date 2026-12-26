@@ -1,19 +1,69 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import BaseModel, Field, JsonValue
 
 from .. import repository
-from ..deps import Conn
+from ..deps import Conn, Validator
 from ..quick_add import QuickAddError, normalise
-from ..records import JobStatus
-from ..validation import ValidationIssue
+from ..records import JobStatus, ResolvedKind, SourceMethod
+from ..validation import ValidationIssue, require_valid
 
 router = APIRouter(tags=["queue"])
 
 
+WorkerId = Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class QuickAddIn(BaseModel):
     items: Annotated[list[str], Field(min_length=1, max_length=100)]
+
+
+class ClaimIn(BaseModel):
+    worker_id: WorkerId
+    kinds: list[str] | None = None
+
+
+class WorkerIn(BaseModel):
+    worker_id: WorkerId
+
+
+class Evidence(BaseModel):
+    url: str
+    method: SourceMethod
+    retrieved_at: str
+
+
+class JobResult(BaseModel):
+    resolved_kind: ResolvedKind | None = None
+    evidence: list[Evidence] = []
+    notes: list[str] = []
+    # A full entity record; validated against the entity schema, not by Pydantic.
+    draft: JsonValue = None
+
+
+class CompleteIn(BaseModel):
+    worker_id: WorkerId
+    result: JobResult
+
+
+class FailIn(BaseModel):
+    worker_id: WorkerId
+    error: Annotated[str, Field(min_length=1, max_length=4000)]
+    retryable: bool
+
+
+class JobCompleted(BaseModel):
+    job: repository.JobRow
+    draft: repository.DraftRow | None
+
+
+def _job_error(
+    exc: repository.NotFoundError | repository.JobOwnershipError,
+) -> HTTPException:
+    if isinstance(exc, repository.NotFoundError):
+        return HTTPException(status.HTTP_404_NOT_FOUND, f"job {exc} not found")
+    return HTTPException(status.HTTP_409_CONFLICT, str(exc))
 
 
 @router.post("/quick-add", status_code=status.HTTP_201_CREATED)
@@ -35,3 +85,50 @@ def list_jobs(
     conn: Conn, kind: str | None = None, status: JobStatus | None = None
 ) -> list[repository.JobRow]:
     return repository.list_jobs(conn, kind, status)
+
+
+# Returning a bare Response skips the response model, which is how 204 is sent.
+@router.post(
+    "/jobs/claim",
+    response_model=repository.JobRow,
+    responses={204: {"description": "No job to claim"}},
+)
+def claim_job(conn: Conn, body: ClaimIn) -> repository.JobRow | Response:
+    job = repository.claim_job(conn, body.worker_id, body.kinds)
+    if job is None:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    return job
+
+
+@router.post("/jobs/{job_id}/heartbeat")
+def heartbeat_job(conn: Conn, job_id: int, body: WorkerIn) -> repository.JobRow:
+    try:
+        return repository.heartbeat_job(conn, job_id, body.worker_id)
+    except (repository.NotFoundError, repository.JobOwnershipError) as exc:
+        raise _job_error(exc) from None
+
+
+@router.post("/jobs/{job_id}/complete")
+def complete_job(
+    conn: Conn, validator: Validator, job_id: int, body: CompleteIn
+) -> JobCompleted:
+    draft = None
+    if body.result.draft is not None:
+        draft = require_valid(validator, body.result.draft, at="$.result.draft")
+    try:
+        job, created = repository.complete_job(
+            conn, job_id, body.worker_id, body.result.model_dump(mode="json"), draft
+        )
+    except (repository.NotFoundError, repository.JobOwnershipError) as exc:
+        raise _job_error(exc) from None
+    return JobCompleted(job=job, draft=created)
+
+
+@router.post("/jobs/{job_id}/fail")
+def fail_job(conn: Conn, job_id: int, body: FailIn) -> repository.JobRow:
+    try:
+        return repository.fail_job(
+            conn, job_id, body.worker_id, body.error, body.retryable
+        )
+    except (repository.NotFoundError, repository.JobOwnershipError) as exc:
+        raise _job_error(exc) from None
