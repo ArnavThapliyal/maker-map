@@ -144,6 +144,22 @@ def test_patch_missing_flag_is_404(seeded: TestClient) -> None:
             },
         ),
         (
+            "https://www.etsy.com/shop/OakAndAsh?ref=profile",
+            {"input_kind": "social_url", "platform": "etsy", "username": "OakAndAsh"},
+        ),
+        (
+            "https://www.instagram.com/stories/veter.atelier/3141/",
+            {
+                "input_kind": "social_url",
+                "platform": "instagram",
+                "username": "veter.atelier",
+            },
+        ),
+        (
+            "https://www.youtube.com/@claystudio",
+            {"input_kind": "social_url", "platform": "youtube", "username": "claystudio"},
+        ),
+        (
             "https://instagram.com",
             {
                 "input_kind": "website",
@@ -166,6 +182,22 @@ def test_normalise(item: str, expected: dict) -> None:
 )
 def test_normalise_rejects_unusable_items(item: str) -> None:
     with pytest.raises(QuickAddError):
+        normalise(item)
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        "https://www.instagram.com/p/ABC123/",
+        "https://instagram.com/reel/XYZ/",
+        "https://www.etsy.com/listing/123456/oak-bowl",
+        "https://www.youtube.com/watch?v=abc",
+        "https://x.com/i/status/1",
+        "https://www.instagram.com/stories/",
+    ],
+)
+def test_links_to_posts_are_rejected_with_a_hint(item: str) -> None:
+    with pytest.raises(QuickAddError, match="profile link or @handle"):
         normalise(item)
 
 

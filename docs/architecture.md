@@ -102,7 +102,7 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `POST /drafts/{id}/approve` | 200 with the published entity; 409 on a handle or id conflict, a deleted target, or a draft already reviewed |
 | `POST /drafts/{id}/reject` | `{"note"?}`; 200 with the rejected draft; 409 if already reviewed |
 
-Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. The collector re-checks this guess and reports what it found in `result.resolved_kind` (see feature 03).
+Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. Social links are read as the seller's profile, including `etsy.com/shop/<name>` and `instagram.com/stories/<name>`; links to a post, reel, listing or video are rejected with a hint to paste the profile link or @handle instead, because they don't name the seller. The collector re-checks this guess and reports what it found in `result.resolved_kind` (see feature 03).
 
 ## Search path
 

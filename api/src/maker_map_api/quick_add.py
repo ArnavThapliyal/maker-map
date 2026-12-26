@@ -17,6 +17,24 @@ SOCIAL_HOSTS = {
     "twitter.com": "x",
     "linktr.ee": "linktree",
 }
+# Path segments that come before the seller's name, e.g. etsy.com/shop/<name>.
+NAME_PREFIXES = {
+    "etsy": {"shop"},
+    "instagram": {"stories"},
+    "youtube": {"c", "user"},
+}
+# First path segments that point at a post, listing or app page rather than a seller.
+NOT_A_SELLER = {
+    "instagram": {"p", "reel", "reels", "tv", "explore", "accounts"},
+    "tiktok": {"t", "tag", "discover", "video"},
+    "etsy": {"listing", "market", "search", "c"},
+    "facebook": {"profile.php", "groups", "events", "watch", "marketplace", "share"},
+    "threads": {"t", "search"},
+    "pinterest": {"pin", "search", "ideas"},
+    "youtube": {"watch", "shorts", "playlist", "results", "channel"},
+    "x": {"i", "home", "search", "hashtag", "intent"},
+    "linktree": set(),
+}
 USERNAME = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 DOMAIN = re.compile(r"^(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$")
 # A bare "name.word" is ambiguous (handle or domain). Treat it as a domain only when the
@@ -66,6 +84,13 @@ def _from_url(url: str, raw: str) -> dict[str, JsonValue]:
     platform = SOCIAL_HOSTS.get(host)
     segments = [s for s in parts.path.split("/") if s]
     if platform and segments:
+        if segments[0] in NAME_PREFIXES.get(platform, set()):
+            segments = segments[1:]
+        if not segments or segments[0] in NOT_A_SELLER[platform]:
+            raise QuickAddError(
+                f"{raw!r} links to a post or page, not a seller; "
+                "paste their profile link or @handle"
+            )
         username = segments[0].removeprefix("@")
         if USERNAME.match(username):
             return {
