@@ -31,6 +31,8 @@ Collector pipeline (worker):
 
 Politeness: obey each site's robots rules, rate-limit each domain, use a generic user agent, set timeouts, and retry with backoff.
 
+Running it: `docker compose up --build` starts the worker with SearXNG and the API (see [architecture.md](../architecture.md#compose-services)). In a Compose run, pasting a test site built from `worker/tests/fixtures/site` produced a pending draft within about seven seconds, with `link_confidence` 0.6 (the site links to its Instagram handle; no link-in-bio page links back), and the same record is the fixture in `api/tests/integration/fixtures/worker_draft.json`.
+
 ## Re-checking the input guess
 
 The API's Quick-Add guess (`handle`, `social_url` or `website`, from `api/src/maker_map_api/quick_add.py`) is only a starting point. The worker confirms or corrects it and reports `result.resolved_kind`:

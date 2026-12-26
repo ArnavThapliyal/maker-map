@@ -1,0 +1,21 @@
+{
+  "id": "example-clay-studio",
+  "entity_type": "maker",
+  "name": "Example Clay Studio",
+  "origin_country": "IN",
+  "shipping_scope": "international",
+  "categories": ["ceramics", "stoneware"],
+  "sources": [
+    {"url": "http://clay-studio.test/", "retrieved_at": "2026-12-26T14:07:29Z", "method": "site_crawl"},
+    {"url": "http://clay-studio.test/about.html", "retrieved_at": "2026-12-26T14:07:30Z", "method": "site_crawl"},
+    {"url": "http://clay-studio.test/shipping.html", "retrieved_at": "2026-12-26T14:07:31Z", "method": "site_crawl"}
+  ],
+  "handles": [
+    {"platform": "instagram", "username": "example.studio", "url": "https://www.instagram.com/example.studio/"}
+  ],
+  "origin_region": "Rajasthan",
+  "offering_summary": "Placeholder: small-batch handmade stoneware mugs and bowls. Not a real business.",
+  "website": "http://clay-studio.test/",
+  "location": {"city": "Jaipur", "lat": 26.92, "lng": 75.82},
+  "link_confidence": 0.6
+}

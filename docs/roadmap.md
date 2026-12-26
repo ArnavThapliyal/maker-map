@@ -16,3 +16,5 @@ Development happens in six stages (0–5). Each stage ends with something you ca
 - Stage 0: done.
 - Stage 1: done. The API is in `api/`; see [api/README.md](../api/README.md).
 - Stage 2/3 contract: done. CORS for the dashboard, the worker job API and draft review are in the API; see [architecture.md](architecture.md#job-lifecycle).
+- Stage 2: done. The dashboard is in `web/`; see [web/README.md](../web/README.md).
+- Stage 3: done except the Instagram "Saved" export import. The collector is in `worker/`; `docker compose up --build` runs it with the API, dashboard and SearXNG. Quick-Add to draft to approval, and flag to re-verify to approve or reject, were run end to end in Compose, and `api/tests/integration/` covers the same loop over HTTP.

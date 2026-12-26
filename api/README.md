@@ -10,6 +10,8 @@ With Docker, from the repo root:
 docker compose up --build api
 ```
 
+That starts the API alone; `docker compose up --build` also starts the dashboard, worker and SearXNG. Compose checks `GET /health` and starts `web` and `worker` once the API is healthy.
+
 Locally, from `api/` (needs [uv](https://github.com/astral-sh/uv)):
 
 ```sh
@@ -44,6 +46,8 @@ The loader validates each file, upserts the valid ones, prints `N loaded, M fail
 ```sh
 uv run pytest
 ```
+
+`tests/integration/` drives the app as a fake worker over HTTP: Quick-Add to an approved, searchable entity, and the flag re-verify loop through approve, reject and a run that finds nothing new. Its draft fixture is a record the worker produced from `worker/tests/fixtures/site`.
 
 ## Layout
 
