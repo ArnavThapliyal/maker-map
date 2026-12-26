@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api } from '../api/client'
 import type { Entity } from '../api/types'
+import { refreshRecords } from '../search'
 
 // Field order follows data/schema/entity.schema.json, so the diff reads like the record.
 const FIELDS: (keyof Entity)[] = [
@@ -86,10 +87,7 @@ export function DraftReview({ draftId, onDone }: Props) {
   const [note, setNote] = useState('')
   const { data, isPending, error } = useQuery({ queryKey: ['draft', draftId], queryFn: () => api.getDraft(draftId) })
 
-  const refresh = () =>
-    Promise.all(
-      ['drafts', 'draft', 'entities', 'entity', 'flags'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })),
-    )
+  const refresh = () => refreshRecords(queryClient)
   const approve = useMutation({ mutationFn: () => api.approveDraft(draftId), onSuccess: refresh })
   const reject = useMutation({ mutationFn: () => api.rejectDraft(draftId, note.trim() || undefined), onSuccess: refresh })
 

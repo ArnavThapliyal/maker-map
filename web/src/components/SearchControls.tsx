@@ -1,7 +1,7 @@
 import type { FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { label } from '../format'
-import { ENTITY_TYPES, FILTER_KEYS, PRICE_TIERS, SCOPES, type FilterKey } from '../search'
+import { ENTITY_TYPES, FILTER_KEYS, PRICE_TIERS, SCOPES, withParam, type FilterKey } from '../search'
 
 interface Props {
   /** Filters the page fixes itself, such as the Websites view's entity type and scope. */
@@ -36,12 +36,10 @@ export function SearchControls({ hidden = [] }: Props) {
   const apply = (form: HTMLFormElement) => {
     const data = new FormData(form)
     setParams((prev) => {
-      const next = new URLSearchParams(prev)
+      let next = prev
       for (const key of FILTER_KEYS) {
         if (hidden.includes(key)) continue
-        const value = String(data.get(key) ?? '').trim()
-        if (value) next.set(key, value)
-        else next.delete(key)
+        next = withParam(next, key, String(data.get(key) ?? '').trim() || null)
       }
       return next
     })

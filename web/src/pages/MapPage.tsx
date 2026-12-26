@@ -33,8 +33,16 @@ export function MapPage() {
     }
   }, [])
 
-  const points = useMemo(() => (data ?? []).map(toPoint).filter((p): p is MapPoint => p !== null), [data])
-  const unplaced = (data ?? []).filter((e) => toPoint(e) === null)
+  const { points, unplaced } = useMemo(() => {
+    const placed: MapPoint[] = []
+    const missing: Entity[] = []
+    for (const entity of data ?? []) {
+      const point = toPoint(entity)
+      if (point) placed.push(point)
+      else missing.push(entity)
+    }
+    return { points: placed, unplaced: missing }
+  }, [data])
 
   useEffect(() => {
     handle.current?.setPoints(points)

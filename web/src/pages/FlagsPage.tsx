@@ -3,12 +3,12 @@ import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import { FLAG_STATUSES, type FlagRow, type FlagStatus } from '../api/types'
 import { PendingDrafts } from '../components/DraftReview'
-import { formatDate, label } from '../format'
-import { useDrawer, withParam } from '../search'
+import { formatDate, isActiveFlag, label } from '../format'
+import { refreshRecords, useDrawer, withParam } from '../search'
 
 // Dismissing and reopening are the manual actions; resolving happens by approving a draft.
 function nextStatus(status: FlagStatus): { to: FlagStatus; text: string } {
-  return status === 'open' || status === 'rechecking' ? { to: 'dismissed', text: 'Dismiss' } : { to: 'open', text: 'Reopen' }
+  return isActiveFlag(status) ? { to: 'dismissed', text: 'Dismiss' } : { to: 'open', text: 'Reopen' }
 }
 
 export function FlagsPage() {
@@ -19,8 +19,7 @@ export function FlagsPage() {
   const flags = useQuery({ queryKey: ['flags', status ?? 'all'], queryFn: () => api.listFlags(status) })
   const update = useMutation({
     mutationFn: ({ id, to }: { id: number; to: FlagStatus }) => api.setFlagStatus(id, to),
-    onSuccess: () =>
-      Promise.all(['flags', 'entities', 'entity'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+    onSuccess: () => refreshRecords(queryClient),
   })
 
   const groups = FLAG_STATUSES.map((s) => [s, (flags.data ?? []).filter((f) => f.status === s)] as const).filter(

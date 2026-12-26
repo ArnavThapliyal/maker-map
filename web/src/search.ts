@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, type QueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from './api/client'
@@ -37,6 +37,14 @@ export function filtersFromParams(params: URLSearchParams): EntityFilters {
 
 export function useEntitySearch(filters: EntityFilters) {
   return useQuery({ queryKey: ['entities', filters], queryFn: () => api.listEntities(filters) })
+}
+
+// Flags, drafts and entities change together (a flag queues a draft, approving one edits
+// the entity and resolves the flag), so every mutation refreshes all of them.
+const RECORD_QUERY_KEYS = ['entities', 'entity', 'flags', 'drafts', 'draft'] as const
+
+export function refreshRecords(queryClient: QueryClient): Promise<unknown> {
+  return Promise.all(RECORD_QUERY_KEYS.map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 }
 
 /** A copy of `prev` with `key` set to `value`, or removed when `value` is null. */

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api/client'
 import { FLAG_TYPES, type FlagType } from '../api/types'
 import { label } from '../format'
+import { refreshRecords } from '../search'
 
 interface Props {
   entityId: string
@@ -16,13 +17,7 @@ export function FlagDialog({ entityId, entityName, onClose }: Props) {
   const [note, setNote] = useState('')
   const mutation = useMutation({
     mutationFn: () => api.createFlag(entityId, type, note.trim() || undefined),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['entity', entityId] }),
-        queryClient.invalidateQueries({ queryKey: ['entities'] }),
-        queryClient.invalidateQueries({ queryKey: ['flags'] }),
-      ])
-    },
+    onSuccess: () => refreshRecords(queryClient),
   })
 
   const onSubmit = (event: FormEvent) => {
