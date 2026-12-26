@@ -65,7 +65,11 @@ The API and worker work with any OpenAI-compatible endpoint: OpenAI, OpenRouter,
 
 ## Demo
 
-A short demo video of the dashboard will be linked here in Stage 5.
+A one-minute walkthrough recorded on the Compose stack with the example records and `google/gemma-4-e4b` in LM Studio. It shows natural-language search, the Websites tabs, a record with the import duty estimator, recently viewed, Quick-Add with an Instagram "Saved" import, flagging and the map.
+
+![maker-map dashboard walkthrough](docs/media/demo.gif)
+
+The same recording as video: [docs/media/demo.mp4](docs/media/demo.mp4). The shot list is in [docs/demo-script.md](docs/demo-script.md).
 
 ## Data and privacy
 
