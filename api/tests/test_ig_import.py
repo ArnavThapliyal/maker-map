@@ -17,7 +17,10 @@ def test_instagram_saved_import_queues_and_redacts_in_list(
     job = response.json()
     assert job["kind"] == "ig_export_import"
     assert job["status"] == "queued"
-    assert job["payload"] == {"filename": "saved_posts.json", "content": content}
+    assert job["payload"] == {
+        "filename": "saved_posts.json",
+        "size": len(content.encode("utf-8")),
+    }
 
     listed = client.get("/jobs", params={"kind": "ig_export_import"}).json()
     assert len(listed) == 1

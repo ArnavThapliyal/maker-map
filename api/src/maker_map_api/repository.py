@@ -480,7 +480,8 @@ def _get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
     )
 
 
-def _redact_payload(kind: str, payload: JsonValue) -> JsonValue:
+def without_upload(kind: str, payload: JsonValue) -> JsonValue:
+    """Replace an uploaded file in a job payload with its size; only the claiming worker needs it."""
     if kind == "ig_export_import" and isinstance(payload, dict):
         filename = payload.get("filename")
         content = payload.get("content")
@@ -492,7 +493,7 @@ def _redact_payload(kind: str, payload: JsonValue) -> JsonValue:
 def _job_row(row: sqlite3.Row, *, redact_upload: bool = False) -> JobRow:
     payload: JsonValue = json.loads(row["payload"])
     if redact_upload:
-        payload = _redact_payload(row["kind"], payload)
+        payload = without_upload(row["kind"], payload)
     return {
         "id": row["id"],
         "kind": row["kind"],
@@ -842,9 +843,7 @@ def record_recent_view(
         )
 
 
-def list_recent_views(
-    conn: sqlite3.Connection, limit: int = 10
-) -> list[EntityRecord]:
+def list_recent_views(conn: sqlite3.Connection, limit: int = 10) -> list[EntityRecord]:
     rows = conn.execute(
         "SELECT e.* FROM recent_views r JOIN entities e ON e.id = r.entity_id "
         "ORDER BY r.viewed_at DESC, r.rowid DESC LIMIT ?",

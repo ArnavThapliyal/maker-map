@@ -90,7 +90,7 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `DELETE /entities/{id}` | 204; removes handles, sources, flags and the search row |
 | `POST /quick-add` | `{"items": [...]}`, 1–100 non-blank lines; 201 with one queued `quick_add` job per item. If any line is unusable, the whole batch is rejected (422) and nothing is queued. |
 | `GET /jobs` | Filters: `kind`, `status`. An `ig_export_import` job's payload is listed as `{filename, size}`. |
-| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job |
+| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job, its payload shown as `{filename, size}` |
 | `POST /search/nl` | `{"query", "filters"?, "limit"?, "offset"?}`; `{results, applied_filters, parser, note}` (see the search path below) |
 | `POST /recent` | `{"entity_id"}`; 204, 404 for an unknown entity. Keeps the latest 50. |
 | `GET /recent` | `limit` (1–50, default 10); recently viewed records, newest first |

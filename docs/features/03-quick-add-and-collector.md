@@ -66,7 +66,7 @@ Implemented for the worker: `POST /jobs/claim`, `POST /jobs/{id}/heartbeat`, `PO
 
 Instagram export (Stage 4):
 - `POST /imports/instagram-saved` with `{filename, content}` (a `.json` or `.html` file, up to 5 MB) returns 201 with the queued `ig_export_import` job.
-- `GET /jobs?kind=ig_export_import` lists those jobs with the payload shortened to `{filename, size}`; the file itself is only sent to the worker that claims the job.
+- That response and `GET /jobs?kind=ig_export_import` show the payload shortened to `{filename, size}`; the file itself is only sent to the worker that claims the job.
 
 ## References
 

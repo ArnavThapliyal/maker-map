@@ -114,7 +114,8 @@ def import_instagram_saved(conn: Conn, body: IgExportImportIn) -> repository.Job
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=issues)
 
     payload: JsonValue = {"filename": filename, "content": body.content}
-    return repository.enqueue_jobs(conn, "ig_export_import", [payload])[0]
+    job = repository.enqueue_jobs(conn, "ig_export_import", [payload])[0]
+    return {**job, "payload": repository.without_upload(job["kind"], job["payload"])}
 
 
 @router.get("/jobs")
