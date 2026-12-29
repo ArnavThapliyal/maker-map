@@ -13,7 +13,9 @@ from typing_extensions import TypedDict
 from . import repository
 
 ENTITY_TYPES = frozenset({"maker", "website_platform"})
-SHIPPING_SCOPES = frozenset({"international", "domestic_only", "single_state", "domestic"})
+SHIPPING_SCOPES = frozenset(
+    {"international", "domestic_only", "single_state", "domestic"}
+)
 PRICE_TIERS = frozenset({"budget", "mid", "premium"})
 COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
 
@@ -38,7 +40,13 @@ NL_SEARCH_SCHEMA: dict[str, object] = {
         "category": {"type": ["string", "null"]},
         "shipping_scope": {
             "type": ["string", "null"],
-            "enum": ["international", "domestic_only", "single_state", "domestic", None],
+            "enum": [
+                "international",
+                "domestic_only",
+                "single_state",
+                "domestic",
+                None,
+            ],
         },
         "origin_country": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"},
         "price_tier": {
@@ -241,21 +249,83 @@ _STOPWORDS = frozenset(
 )
 
 
-def _strip_phrase(text: str, phrase: str) -> tuple[str, bool]:
-    pattern = re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)", re.IGNORECASE)
-    if not pattern.search(text):
-        return text, False
-    return pattern.sub(" ", text), True
+# A demonym that names a kind of product, not where the seller is.
+_PRODUCT_COMPOUNDS = (
+    "dutch oven",
+    "french press",
+    "french door",
+    "french knot",
+    "german silver",
+    "italian charm",
+    "swedish dishcloth",
+    "spanish moss",
+    "indian ink",
+)
+_LOCATION_PREPOSITION = re.compile(r"(?:\bin|\bfrom|\bmade in|\bbased in)\s+$", re.I)
+
+
+def _take_first(
+    text: str,
+    phrases: tuple[tuple[str, str], ...],
+    prefer_after: re.Pattern[str] | None = None,
+) -> tuple[str, str | None]:
+    """Fill one facet from the phrase that appears first (or after "in"/"from").
+
+    Only phrases meaning the chosen value are removed; a second, different country or
+    price word stays in the keywords instead of silently disappearing.
+    """
+    protected = [
+        (m.start(), m.end())
+        for compound in _PRODUCT_COMPOUNDS
+        for m in re.finditer(rf"(?<!\w){re.escape(compound)}(?!\w)", text, re.I)
+    ]
+    found: list[tuple[bool, int, str]] = []
+    for phrase, value in phrases:
+        for match in re.finditer(rf"(?<!\w){re.escape(phrase)}(?!\w)", text, re.I):
+            if any(start <= match.start() < end for start, end in protected):
+                continue
+            preferred = bool(
+                prefer_after and prefer_after.search(text[: match.start()])
+            )
+            found.append((not preferred, match.start(), value))
+    if not found:
+        return text, None
+    value = min(found)[2]
+    for phrase, phrase_value in phrases:
+        if phrase_value == value:
+            text = re.sub(
+                rf"(?<!\w){re.escape(phrase)}(?!\w)",
+                # Same-length blanks keep the protected spans' offsets valid.
+                lambda m: (
+                    m.group(0)
+                    if any(start <= m.start() < end for start, end in protected)
+                    else " " * len(m.group(0))
+                ),
+                text,
+                flags=re.I,
+            )
+    return text, value
 
 
 def _word_candidates(word: str) -> tuple[str, ...]:
-    low = word.lower()
+    """The word, its snake_case form, and singular/plural variants, in that order.
+
+    Stored facets are snake_case and often plural (decants, ceramics, made_to_order)
+    while people and models write "decant", "ceramic" or "made to order".
+    """
+    low = re.sub(r"[\s-]+", "_", word.strip().lower())
     candidates = [low]
+    if len(low) > 3 and low.endswith("ies"):
+        candidates.append(low[:-3] + "y")
     if len(low) > 3 and low.endswith("s") and not low.endswith("ss"):
         candidates.append(low[:-1])
     if len(low) > 4 and low.endswith("es"):
         candidates.append(low[:-2])
-    return tuple(candidates)
+    if len(low) > 2 and not low.endswith("s"):
+        if low.endswith("y") and low[-2:-1] not in "aeiou":
+            candidates.append(low[:-1] + "ies")
+        candidates.extend([low + "s", low + "es"])
+    return tuple(dict.fromkeys(candidates))
 
 
 def _match_known_facet(value: str, known: dict[str, str]) -> str | None:
@@ -318,15 +388,10 @@ def parse_with_rules(
     origin_country: str | None = None
     price_tier: str | None = None
 
-    for phrase, scope in _SCOPE_PHRASES:
-        text, matched = _strip_phrase(text, phrase)
-        if matched and shipping_scope is None:
-            shipping_scope = scope
-
-    for phrase, code in _COUNTRY_PHRASES:
-        text, matched = _strip_phrase(text, phrase)
-        if matched and origin_country is None:
-            origin_country = code
+    text, shipping_scope = _take_first(text, _SCOPE_PHRASES)
+    text, origin_country = _take_first(
+        text, _COUNTRY_PHRASES, prefer_after=_LOCATION_PREPOSITION
+    )
 
     # Match uppercase "US" or "in/from us" without swallowing the pronoun "us".
     if origin_country is None:
@@ -339,10 +404,7 @@ def parse_with_rules(
                 origin_country = "US"
                 text = text[: us_prep.start()] + " " + text[us_prep.end() :]
 
-    for phrase, tier in _PRICE_PHRASES:
-        text, matched = _strip_phrase(text, phrase)
-        if matched and price_tier is None:
-            price_tier = tier
+    text, price_tier = _take_first(text, _PRICE_PHRASES)
 
     tokens = [t for t in re.findall(r"\w+", text) if t.lower() not in _STOPWORDS]
 
@@ -618,6 +680,11 @@ def search_with_retries(
     )
     if results:
         return results, applied, note
+    if offset > 0 and repository.search_entities(
+        conn, to_entity_filters(applied, limit=1, offset=0)
+    ):
+        # Past the last exact match: an empty page, not a reason to relax the query.
+        return results, applied, note
 
     # Retry 1: keep parsed + explicit filters, dropping q words that match nothing on their own.
     pruned_q, dropped = _prune_q_words(conn, applied)
@@ -627,9 +694,7 @@ def search_with_retries(
             conn, to_entity_filters(pruned_applied, limit=limit, offset=offset)
         )
         if pruned_results:
-            note = _append_note(
-                note, f"Dropped unmatched words: {', '.join(dropped)}"
-            )
+            note = _append_note(note, f"Dropped unmatched words: {', '.join(dropped)}")
             return pruned_results, pruned_applied, note
 
     # Retry 2: relax one parser-only filter at a time in priority order before dropping all filters.

@@ -69,6 +69,21 @@ def no_existing_entities(mock: respx.MockRouter) -> respx.Route:
     return mock.get(f"{API}/entities").respond(200, json=[])
 
 
+PUBLIC_IP = "93.184.215.14"
+
+
+@pytest.fixture(autouse=True)
+def public_dns(monkeypatch: pytest.MonkeyPatch) -> dict[str, list[str]]:
+    """Every test host resolves to a public address unless a test maps it elsewhere."""
+    answers: dict[str, list[str]] = {}
+
+    async def resolve(host: str) -> list[str]:
+        return answers.get(host, [PUBLIC_IP])
+
+    monkeypatch.setattr("maker_map_worker.fetch.resolve_host", resolve)
+    return answers
+
+
 @pytest.fixture
 def web() -> Iterator[respx.MockRouter]:
     with respx.mock(assert_all_called=False) as mock:

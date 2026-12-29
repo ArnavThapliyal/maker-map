@@ -161,6 +161,49 @@ def test_estimate_not_shipped_when_scope_is_domestic(scope: str) -> None:
     assert "India" in (result["message"] or "")
 
 
+def test_single_state_seller_is_not_described_as_shipping_country_wide() -> None:
+    data = duty.load_duty_data(config.duty_dir())
+
+    result = duty.estimate_duty(
+        data,
+        origin_country="IN",
+        destination_country="US",
+        hs_chapter="33",
+        category=None,
+        shipping_scope="single_state",
+        item_value=50.0,
+        shipping_cost=10.0,
+        currency="USD",
+    )
+
+    assert result["message"] == (
+        "This seller ships only within one state or region of India."
+    )
+
+
+def test_converted_customs_value_line_adds_up_to_its_amount() -> None:
+    data = duty.load_duty_data(config.duty_dir())
+
+    result = duty.estimate_duty(
+        data,
+        origin_country="SE",
+        destination_country="IN",
+        hs_chapter=None,
+        category="furniture",
+        shipping_scope="international",
+        item_value=3.0,
+        shipping_cost=3.0,
+        currency="EUR",
+    )
+
+    rate = result["exchange_rate"]
+    part = round(3.0 * rate, 2)
+    step = next(s for s in result["steps"] if s["label"].startswith("Customs value"))
+    assert step["amount"] == round(part + part, 2)
+    assert f"({part:.2f} INR)" in step["detail"]
+    assert step["detail"].endswith(f"= {step['amount']:.2f} INR")
+
+
 def test_estimate_unsupported_country_or_chapter() -> None:
     data = duty.load_duty_data(config.duty_dir())
     missing_country = duty.estimate_duty(
@@ -336,7 +379,9 @@ def test_eu_low_value_flat_duty_below_and_above_threshold() -> None:
     )
     assert de_low["totals"] is not None
     assert de_low["totals"]["duty"] == 3.0
-    de_low_step = next(s for s in de_low["steps"] if s["label"].startswith("Customs duty"))
+    de_low_step = next(
+        s for s in de_low["steps"] if s["label"].startswith("Customs duty")
+    )
     assert "Low-value flat duty rule" in de_low_step["detail"]
     assert de_low_step["source"] is not None
 
@@ -354,7 +399,9 @@ def test_eu_low_value_flat_duty_below_and_above_threshold() -> None:
     )
     assert de_high["totals"] is not None
     assert de_high["totals"]["duty"] == 19.55
-    de_high_step = next(s for s in de_high["steps"] if s["label"].startswith("Customs duty"))
+    de_high_step = next(
+        s for s in de_high["steps"] if s["label"].startswith("Customs duty")
+    )
     assert "Standard MFN rule" in de_high_step["detail"]
 
     # SE (SEK) converts EUR 3 flat duty into SEK when CIF <= EUR 150 in SEK.

@@ -31,10 +31,22 @@ function text(value: string | null): string | undefined {
   return trimmed ? trimmed : undefined
 }
 
+/** Records per page, and the most GET /entities returns in one call. */
+export const PAGE_SIZE = 50
+export const MAX_LIMIT = 200
+
+/** The `limit` URL value, kept to whole pages within what the API accepts. */
+export function limitFromParams(params: URLSearchParams): number {
+  const value = Number(params.get('limit'))
+  if (!Number.isInteger(value) || value <= PAGE_SIZE) return PAGE_SIZE
+  return Math.min(value, MAX_LIMIT)
+}
+
 // Values outside the API's enums are dropped here, so a hand-edited URL can't cause a 422.
 export function filtersFromParams(params: URLSearchParams): EntityFilters {
   const country = text(params.get('origin_country'))?.toUpperCase()
   return {
+    limit: limitFromParams(params),
     q: text(params.get('q')),
     entity_type: pick(params.get('entity_type'), ENTITY_TYPES),
     category: text(params.get('category')),

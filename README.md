@@ -47,7 +47,7 @@ docker compose up --build
 docker compose exec api sh -c 'uv run --no-sync python -m maker_map_api.load /app/data/schema/examples/*.json'
 ```
 
-This starts four services: `api` on http://localhost:8000 (docs at http://localhost:8000/docs), the dashboard on http://localhost:5173, the collector `worker`, and `searxng`, which only the worker can reach. Paste a handle or URL on the Quick-Add page; the worker's draft appears there for you to approve. The API creates its SQLite file in `var/` on first start. For running each part without Docker, and for tests, see [api/README.md](api/README.md), [web/README.md](web/README.md) and [worker/README.md](worker/README.md).
+This starts four services: `api` on http://localhost:8000 (docs at http://localhost:8000/docs), the dashboard on http://localhost:5173, the collector `worker`, and `searxng`, which only the worker can reach. The API and dashboard ports listen on 127.0.0.1 only, so other machines on your network cannot reach them. Paste a handle or URL on the Quick-Add page; the worker's draft appears there for you to approve. The API creates its SQLite file in `var/` on first start. For running each part without Docker, and for tests, see [api/README.md](api/README.md), [web/README.md](web/README.md) and [worker/README.md](worker/README.md).
 
 Compose reads these variables from your shell or from a `.env` file next to `docker-compose.yml`:
 

@@ -24,7 +24,7 @@ from .extract import (
     profiles,
     social_profile,
 )
-from .fetch import Fetcher, FetchError, Page, host_of, now_iso
+from .fetch import Fetcher, FetchError, Page, entry_url, host_of, now_iso
 from .search import SearchResult, SearchUnavailable, SearxClient
 
 log = logging.getLogger(__name__)
@@ -71,11 +71,6 @@ def same_handle(a: Handle, b: Handle) -> bool:
     return a[0] == b[0] and a[1].lower() == b[1].lower()
 
 
-def site_root(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}/"
-
-
 @dataclass
 class Resolution:
     resolved_kind: ResolvedKind
@@ -86,10 +81,13 @@ class Resolution:
     search_confirmed: set[Handle] = field(default_factory=set)
     evidence: list[Evidence] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    search_outage: str | None = None
 
     @property
     def website(self) -> str | None:
-        return site_root(self.pages[0].url) if self.pages else None
+        # The first page is the seller's entry point: keep its path, since a shop on a
+        # shared platform (ko-fi.com/<name>) is identified by it.
+        return entry_url(self.pages[0].url) if self.pages else None
 
     def links_handle(self, handle: Handle) -> bool:
         return any(same_handle(handle, h) for h in self.site_profiles)
@@ -179,6 +177,12 @@ class Resolver:
     async def from_handle(self, handle: Handle, kind: ResolvedKind) -> Resolution:
         resolution = Resolution(resolved_kind=kind, handle=handle)
         results = await self._search_handle(handle, resolution)
+        if not results and resolution.search_outage is not None:
+            # Search is the only way to resolve a bare handle; requeue rather than
+            # settle the job as unresolved while SearXNG is down or still starting.
+            raise FetchError(
+                f"search for {handle[1]!r}", resolution.search_outage, retryable=True
+            )
         sites: list[str] = []
         for result in [r for r in results if is_link_in_bio(r.url)][:MAX_BIO_PAGES]:
             bio = await self._fetch_parsed(result.url, resolution)
@@ -261,9 +265,15 @@ class Resolver:
         for item in resolution.pages:
             resolution.site_profiles.update(profiles(item))
 
-    async def _confirm_bio_links(self, resolution: Resolution) -> None:
+    async def confirm_bio_links(self, resolution: Resolution, handle: Handle) -> None:
+        """Check one more of the record's handles against the crawled site."""
+        await self._confirm_bio_links(resolution, handle)
+
+    async def _confirm_bio_links(
+        self, resolution: Resolution, handle: Handle | None = None
+    ) -> None:
         """Find the handle's link-in-bio page and check that it points back to the site."""
-        handle = resolution.handle
+        handle = handle or resolution.handle
         if handle is None or not resolution.pages:
             return
         site_host = resolution.pages[0].host
@@ -276,7 +286,12 @@ class Resolver:
         results = await self._search_handle(handle, resolution)
         bio_urls.extend(r.url for r in results if is_link_in_bio(r.url))
         for result in results:
-            if social_profile(result.url) == handle and result.mentions(site_host):
+            profile = social_profile(result.url)
+            if (
+                profile is not None
+                and same_handle(profile, handle)
+                and result.mentions(site_host)
+            ):
                 resolution.bio_confirmed.add(handle)
                 resolution.add_evidence(result.url, "web_search", now_iso())
         for url in list(dict.fromkeys(bio_urls))[:MAX_BIO_PAGES]:
@@ -297,7 +312,8 @@ class Resolver:
                 if result.url not in {r.url for r in results}:
                     results.append(result)
         for result in results:
-            if social_profile(result.url) == handle:
+            profile = social_profile(result.url)
+            if profile is not None and same_handle(profile, handle):
                 resolution.search_confirmed.add(handle)
                 resolution.add_evidence(result.url, "web_search", now_iso())
         return results
@@ -308,6 +324,8 @@ class Resolver:
         try:
             return await self._search.search(query)
         except SearchUnavailable as exc:
+            if exc.transient and resolution.search_outage is None:
+                resolution.search_outage = str(exc)
             note = f"search unavailable: {exc}"
             if note not in resolution.notes:
                 resolution.notes.append(note)
@@ -345,14 +363,20 @@ def _bio_belongs_to(bio: PageData, handle: Handle) -> bool:
     return bool(segments) and segments[0].removeprefix("@").lower() == handle[1].lower()
 
 
+MIN_HANDLE_CHARS = 3
+
+
 def _sites_from_search(results: list[SearchResult], handle: Handle) -> list[str]:
     """Non-social search hits that mention the handle, or whose host spells it."""
     squashed = re.sub(r"[._-]", "", handle[1].lower())
+    # Very short handles (@co, @in) would match the TLD or any host.
+    if len(squashed) < MIN_HANDLE_CHARS:
+        return []
     sites: list[str] = []
     for result in results:
         if is_social_or_bio(result.url):
             continue
-        host = re.sub(r"[._-]", "", host_of(result.url))
-        if result.mentions(handle[1]) or squashed in host:
+        name = host_of(result.url).rsplit(".", 1)[0]
+        if result.mentions(handle[1]) or squashed in re.sub(r"[._-]", "", name):
             sites.append(result.url)
     return sites

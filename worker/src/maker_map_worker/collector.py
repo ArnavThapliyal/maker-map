@@ -15,7 +15,7 @@ from .draft import (
     slug,
 )
 from .extract import PageData
-from .fetch import host_of
+from .fetch import entry_url, host_of
 from .geocode import Geocoder
 from .ig_import import parse_ig_export, queue_handles
 from .llm import EXTRACTED_FIELDS, LlmError, LlmExtractor
@@ -121,6 +121,9 @@ class Collector:
             return await self._reverify_dead_url(base, website, primary)
         if flag_type == "wrong_link":
             resolution = await self._resolve_existing(website, primary, True)
+            # Any of the handles may be the wrong one, so each gets its own bio check.
+            for handle in handles[1:]:
+                await self._resolver.confirm_bio_links(resolution, handle)
             return await self._reverify_links(base, handles, resolution)
         if isinstance(flag_type, str) and flag_type in FIELD_RECHECKS:
             keys, refresh_links = FIELD_RECHECKS[flag_type]
@@ -161,7 +164,10 @@ class Collector:
         result["evidence"] = resolution.evidence
         notes.extend(resolution.notes)
         new_site = resolution.website
-        if new_site is None or (website and host_of(new_site) == host_of(website)):
+        # The same URL again is no fix, but a working page on the same host is.
+        if new_site is None or (
+            website and entry_url(new_site).rstrip("/") == entry_url(website).rstrip("/")
+        ):
             notes.append("no new website found")
             return result
         record = dict(base)

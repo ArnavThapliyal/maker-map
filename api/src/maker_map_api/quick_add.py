@@ -20,7 +20,8 @@ SOCIAL_HOSTS = {
 # Path segments that come before the seller's name, e.g. etsy.com/shop/<name>.
 NAME_PREFIXES = {
     "etsy": {"shop"},
-    "instagram": {"stories"},
+    # instagram.com/_u/<name> is the app-link form of a profile URL.
+    "instagram": {"stories", "_u"},
     "youtube": {"c", "user"},
 }
 # First path segments that point at a post, listing or app page rather than a seller.
@@ -60,9 +61,16 @@ def normalise(item: str) -> dict[str, JsonValue]:
 
     if DOMAIN.match(text) and len(text.rsplit(".", 1)[1]) <= MAX_TLD_LENGTH:
         domain = text.lower()
+        if domain.removeprefix("www.") in SOCIAL_HOSTS:
+            raise QuickAddError(_NO_SELLER.format(raw=text))
         return _website(domain, f"https://{domain}", text)
 
     return _handle(text, text)
+
+
+_NO_SELLER = (
+    "{raw!r} links to a post or page, not a seller; paste their profile link or @handle"
+)
 
 
 def _handle(username: str, raw: str) -> dict[str, JsonValue]:
@@ -86,22 +94,22 @@ def _from_url(url: str, raw: str) -> dict[str, JsonValue]:
         raise QuickAddError(f"{raw!r} is not a valid URL")
 
     platform = SOCIAL_HOSTS.get(host)
+    if platform is None:
+        return _website(host, url, raw)
+    # A social site is never the seller's website: without a profile in the path
+    # there is nobody to look up.
     segments = [s for s in parts.path.split("/") if s]
-    if platform and segments:
-        if segments[0] in NAME_PREFIXES.get(platform, set()):
-            segments = segments[1:]
-        if not segments or segments[0] in NOT_A_SELLER[platform]:
-            raise QuickAddError(
-                f"{raw!r} links to a post or page, not a seller; "
-                "paste their profile link or @handle"
-            )
-        username = segments[0].removeprefix("@")
-        if USERNAME.match(username):
-            return {
-                "input_kind": "social_url",
-                "raw": raw,
-                "platform": platform,
-                "username": username,
-                "url": url,
-            }
-    return _website(host, url, raw)
+    if segments and segments[0] in NAME_PREFIXES.get(platform, set()):
+        segments = segments[1:]
+    if not segments or segments[0] in NOT_A_SELLER[platform]:
+        raise QuickAddError(_NO_SELLER.format(raw=raw))
+    username = segments[0].removeprefix("@")
+    if not USERNAME.match(username):
+        raise QuickAddError(_NO_SELLER.format(raw=raw))
+    return {
+        "input_kind": "social_url",
+        "raw": raw,
+        "platform": platform,
+        "username": username,
+        "url": url,
+    }

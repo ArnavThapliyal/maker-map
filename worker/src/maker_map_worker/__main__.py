@@ -87,8 +87,8 @@ async def main(once: bool) -> int:
         if once:
             try:
                 handled = await worker.run_once()
-            except httpx.TransportError as exc:
-                log.error("API unreachable at %s: %s", settings.api_url, exc)
+            except (httpx.HTTPError, ValueError) as exc:
+                log.error("API request to %s failed: %s", settings.api_url, exc)
                 return 1
             if not handled:
                 log.info("no job to claim")

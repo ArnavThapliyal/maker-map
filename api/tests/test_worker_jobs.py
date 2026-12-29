@@ -37,6 +37,15 @@ def test_claim_on_empty_queue_is_204(client: TestClient) -> None:
     assert response.content == b""
 
 
+def test_claim_with_no_kinds_takes_nothing(client: TestClient) -> None:
+    queue_one(client)
+
+    response = claim(client, kinds=[])
+
+    assert response.status_code == 204
+    assert [j["status"] for j in client.get("/jobs").json()] == ["queued"]
+
+
 def test_a_queued_job_is_leased_to_exactly_one_worker(client: TestClient) -> None:
     job_id = queue_one(client)
 

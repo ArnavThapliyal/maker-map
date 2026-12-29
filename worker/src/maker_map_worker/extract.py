@@ -29,7 +29,8 @@ SOCIAL_HOSTS = {
 }
 NAME_PREFIXES = {
     "etsy": {"shop"},
-    "instagram": {"stories"},
+    # instagram.com/_u/<name> is the app-link form of a profile URL.
+    "instagram": {"stories", "_u"},
     "youtube": {"c", "user"},
 }
 NOT_A_SELLER = {
@@ -105,6 +106,10 @@ class PageData:
         return host_of(self.url)
 
 
+# Text inside these never belongs to a link label or the page title.
+_HIDDEN_TAGS = frozenset({"script", "style", "svg", "template", "noscript"})
+
+
 class _LinkMetaParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -112,12 +117,20 @@ class _LinkMetaParser(HTMLParser):
         self.meta: dict[str, str] = {}
         self.anchors: list[tuple[str, list[str]]] = []
         self._in_title = False
+        self._title_done = False
+        self._in_anchor = False
+        self._hidden_depth = 0
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {name: value or "" for name, value in attrs}
-        if tag == "a" and values.get("href"):
-            self.anchors.append((values["href"], []))
-        elif tag == "title":
+        if tag in _HIDDEN_TAGS:
+            self._hidden_depth += 1
+        elif tag == "a":
+            # A new <a> ends any unclosed one, as browsers do.
+            self._in_anchor = bool(values.get("href"))
+            if self._in_anchor:
+                self.anchors.append((values["href"], []))
+        elif tag == "title" and not self._title_done and not self._hidden_depth:
             self._in_title = True
         elif tag == "meta":
             key = (values.get("property") or values.get("name") or "").lower()
@@ -125,13 +138,20 @@ class _LinkMetaParser(HTMLParser):
                 self.meta.setdefault(key, values["content"].strip())
 
     def handle_endtag(self, tag: str) -> None:
-        if tag == "title":
+        if tag in _HIDDEN_TAGS:
+            self._hidden_depth = max(0, self._hidden_depth - 1)
+        elif tag == "a":
+            self._in_anchor = False
+        elif tag == "title" and self._in_title:
             self._in_title = False
+            self._title_done = True
 
     def handle_data(self, data: str) -> None:
+        if self._hidden_depth:
+            return
         if self._in_title:
             self.title += data
-        elif self.anchors:
+        elif self._in_anchor:
             self.anchors[-1][1].append(data)
 
 

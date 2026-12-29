@@ -15,7 +15,7 @@ Each feature builds on the projects below. Check each project's own licence befo
 | Map | [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js) | BSD-3-Clause | Map view, clustering |
 | Map | [OpenFreeMap](https://github.com/hyperknot/openfreemap) | MIT (code); OSM data ODbL | Free vector tiles |
 | Web search | [SearXNG](https://github.com/searxng/searxng) | AGPL-3.0 | Self-hosted metasearch for the collector |
-| Crawling | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Apache-2.0 | Page fetching and markdown extraction for the LLM |
+| Crawling | [Crawl4AI](https://github.com/unclecode/crawl4ai) | Apache-2.0 | Renders pages whose HTML is an empty JavaScript shell; plain pages are fetched with httpx and their text extracted with trafilatura |
 | Crawling | [Playwright for Python](https://github.com/microsoft/playwright-python) | Apache-2.0 | JS-rendered pages |
 | Extraction | [trafilatura](https://github.com/adbar/trafilatura) | Apache-2.0 | Main-text extraction |
 | Extraction | [extruct](https://github.com/scrapinghub/extruct) | BSD-3-Clause | schema.org JSON-LD / microdata (Organization, Offer, shipping) |

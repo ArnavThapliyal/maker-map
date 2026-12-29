@@ -38,6 +38,18 @@ describe('DraftReview', () => {
     expect(rowFor('name')).not.toHaveClass('changed')
   })
 
+  it('does not mark empty lists or the kept target id as changed', async () => {
+    const current = entity({ ships_to: [], size_options: [] })
+    const { ships_to: _ships, size_options: _sizes, ...rest } = entity({ id: 'worker-proposed-id' })
+    mockFetch({ 'GET /drafts/7': { body: { draft: draft(rest, { target_entity_id: current.id }), current } } })
+    renderPage(<DraftReview draftId={7} onDone={vi.fn()} />)
+
+    await screen.findByText(/Updates Example Decant Store/)
+    expect(rowFor('ships_to')).not.toHaveClass('changed')
+    expect(rowFor('size_options')).not.toHaveClass('changed')
+    expect(rowFor('id')).not.toHaveClass('changed')
+  })
+
   it('labels a draft with no current record as a new entity', async () => {
     mockFetch({ 'GET /drafts/7': { body: { draft: draft(entity({ id: 'new-one', name: 'New One' })), current: null } } })
     renderPage(<DraftReview draftId={7} onDone={vi.fn()} />)

@@ -3,6 +3,7 @@
 import copy
 import json
 import logging
+import re
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -45,11 +46,40 @@ class LlmError(Exception):
     pass
 
 
+_FENCED_JSON = re.compile(r"```[a-zA-Z]*\s*(.*?)```", re.DOTALL)
+_COUNTRY_FIELDS = ("origin_country",)
+_COUNTRY_LIST_FIELDS = ("ships_to",)
+
+
+def _tidy(fields: JsonObject) -> JsonObject:
+    """Fix what models commonly get almost right, before schema validation.
+
+    The response schema drops uniqueItems for strict mode, so models repeat list items;
+    they also write country codes in lower case. The entity schema rejects both.
+    """
+    tidy: JsonObject = {}
+    for key, value in fields.items():
+        if isinstance(value, list):
+            items = [
+                item.strip().upper() if key in _COUNTRY_LIST_FIELDS else item.strip()
+                for item in value
+                if isinstance(item, str) and item.strip()
+            ]
+            tidy[key] = list(dict.fromkeys(items))
+        elif key in _COUNTRY_FIELDS and isinstance(value, str):
+            tidy[key] = value.strip().upper()
+        else:
+            tidy[key] = value
+    return tidy
+
+
 def response_schema(entity: EntitySchema) -> JsonObject:
     """Entity-schema fields made nullable, all required, so strict structured output accepts it."""
     properties: JsonObject = {}
     for name in EXTRACTED_FIELDS:
-        prop = _inline_refs(copy.deepcopy(entity.property(name)), entity)
+        prop = _drop_size_limits(
+            _inline_refs(copy.deepcopy(entity.property(name)), entity)
+        )
         if prop.get("type") == "array":
             prop.pop("minItems", None)
             prop.pop("uniqueItems", None)
@@ -61,13 +91,26 @@ def response_schema(entity: EntitySchema) -> JsonObject:
     assert isinstance(location_props, dict)
     city = location_props["city"]
     assert isinstance(city, dict)
-    properties["city"] = {"anyOf": [copy.deepcopy(city), {"type": "null"}]}
+    properties["city"] = {
+        "anyOf": [_drop_size_limits(copy.deepcopy(city)), {"type": "null"}]
+    }
     return {
         "type": "object",
         "additionalProperties": False,
         "required": list(properties),
         "properties": properties,
     }
+
+
+def _drop_size_limits(prop: JsonObject) -> JsonObject:
+    # Strict structured output rejects some length keywords; the entity schema still checks
+    # them when the draft is validated, so an over-long answer is refused there.
+    prop.pop("maxLength", None)
+    prop.pop("maxItems", None)
+    items = prop.get("items")
+    if isinstance(items, dict):
+        prop["items"] = _drop_size_limits(items)
+    return prop
 
 
 def _inline_refs(prop: JsonObject, entity: EntitySchema) -> JsonObject:
@@ -141,13 +184,17 @@ class LlmExtractor:
         if not isinstance(content, str):
             raise LlmError("LLM message content is not text")
         text = content.strip()
-        # Some local models wrap JSON in a Markdown fence even with a response format.
-        if text.startswith("```"):
-            text = text.strip("`").removeprefix("json").strip()
+        # Some local models wrap JSON in a Markdown fence, or add a line before it, even
+        # with a response format.
+        fenced = _FENCED_JSON.search(text)
+        if fenced:
+            text = fenced.group(1).strip()
         try:
             fields = json.loads(text)
         except json.JSONDecodeError as exc:
             raise LlmError(f"LLM output is not JSON: {exc}") from exc
+        if isinstance(fields, dict):
+            fields = _tidy(fields)
         errors = [e.message for e in self._validator.iter_errors(fields)]
         if errors or not isinstance(fields, dict):
             raise LlmError(

@@ -10,6 +10,8 @@ log = logging.getLogger(__name__)
 
 # Nominatim's usage policy allows an absolute maximum of one request per second.
 MIN_INTERVAL = 1.0
+# The worker runs for weeks; keep memory bounded.
+MAX_CACHED = 1000
 
 
 class Geocoder:
@@ -26,7 +28,14 @@ class Geocoder:
         if key in self._cache:
             return self._cache[key]
         await self._throttle.wait()
-        coords = await self._lookup(city, country)
+        try:
+            coords = await self._lookup(city, country)
+        except (httpx.HTTPError, ValueError) as exc:
+            # Not cached: a timeout or 429 now says nothing about the next lookup.
+            log.warning("geocoding %s, %s skipped: %s", city, country, exc)
+            return None
+        if len(self._cache) >= MAX_CACHED:
+            self._cache.pop(next(iter(self._cache)))
         self._cache[key] = coords
         return coords
 
@@ -37,13 +46,9 @@ class Geocoder:
             "format": "jsonv2",
             "limit": 1,
         }
-        try:
-            response = await self._http.get(f"{self._base}/search", params=params)
-            response.raise_for_status()
-            hits = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            log.warning("geocoding %s, %s skipped: %s", city, country, exc)
-            return None
+        response = await self._http.get(f"{self._base}/search", params=params)
+        response.raise_for_status()
+        hits = response.json()
         if not isinstance(hits, list) or not hits or not isinstance(hits[0], dict):
             return None
         try:

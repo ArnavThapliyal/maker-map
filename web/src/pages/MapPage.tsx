@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router'
 import type { Entity } from '../api/types'
 import { SearchControls } from '../components/SearchControls'
 import { mountMap, type MapHandle, type MapPoint } from '../map/maplibre'
-import { filtersFromParams, useDrawer, useEntitySearch } from '../search'
+import { MAX_LIMIT, filtersFromParams, useDrawer, useEntitySearch } from '../search'
 
 function toPoint(entity: Entity): MapPoint | null {
   const { lat, lng } = entity.location ?? {}
@@ -14,7 +14,7 @@ function toPoint(entity: Entity): MapPoint | null {
 export function MapPage() {
   const [params] = useSearchParams()
   const { open } = useDrawer()
-  const { data, isPending, error } = useEntitySearch(filtersFromParams(params))
+  const { data, isPending, error } = useEntitySearch({ ...filtersFromParams(params), limit: MAX_LIMIT })
   const container = useRef<HTMLDivElement>(null)
   const handle = useRef<MapHandle | null>(null)
   // setSearchParams is not guaranteed stable across navigations; a ref keeps the map from

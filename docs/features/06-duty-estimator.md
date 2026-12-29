@@ -15,7 +15,7 @@ Give a rough idea of the duty and tax you'd pay ordering from a seller in anothe
 
 The estimator is a collapsed "Import duty estimator" section inside the entity drawer (`web/src/components/DutyEstimator.tsx`), so it stays out of the main discovery view.
 
-Inputs: destination country (remembered in the browser's local storage), HS chapter (pre-filled from the entity's first category that maps to one, editable), item value, shipping cost and currency. The origin country and the seller's shipping scope come from the entity.
+Inputs: destination country (remembered in the browser's local storage), HS chapter (pre-filled from the entity's first category that maps to one, editable; left pre-filled, the category itself is sent so the result carries the mapping's note; with no chapter the form asks for one), item value, shipping cost and currency. The origin country and the seller's shipping scope come from the entity.
 
 The API (`api/src/maker_map_api/duty.py`) answers with one of four kinds:
 

@@ -1,4 +1,5 @@
 import json
+import sqlite3
 from pathlib import Path
 
 import httpx
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from conftest import load_example
 from maker_map_api.main import create_app
+from maker_map_api.nl import parse_with_rules
 
 MAKER = "example-oak-workshop"
 GLOBAL = "example-global-handmade-market"
@@ -77,9 +79,53 @@ def test_nl_search_rules_international_and_demonyms(
     assert [e["id"] for e in body["results"]] == [MAKER]
 
 
-def test_nl_search_llm_ok(
-    db_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("query", "country", "q"),
+    [
+        ("french perfume in uk", "GB", "french perfume"),
+        ("dutch oven", None, "dutch oven"),
+        ("french press from india", "IN", "french press"),
+    ],
+)
+def test_rules_take_the_stated_location_and_keep_other_words(
+    query: str, country: str | None, q: str
 ) -> None:
+    filters = parse_with_rules(query)
+
+    assert filters["origin_country"] == country
+    assert filters["q"] == q
+
+
+def test_rules_match_singular_words_to_plural_facets(
+    seeded: TestClient, db_path: Path
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    try:
+        filters = parse_with_rules("cheap perfume decant in india", conn)
+    finally:
+        conn.close()
+
+    assert filters["format"] == "decants"
+    assert filters["category"] == "perfume"
+
+
+def test_second_page_past_exact_matches_is_empty_not_relaxed(
+    seeded: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+
+    first = seeded.post("/search/nl", json={"query": "swedish", "limit": 1})
+    second = seeded.post(
+        "/search/nl", json={"query": "swedish", "limit": 1, "offset": 1}
+    )
+
+    assert [e["id"] for e in first.json()["results"]] == [MAKER]
+    assert second.json()["results"] == []
+    assert second.json()["applied_filters"]["origin_country"] == "SE"
+
+
+def test_nl_search_llm_ok(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_MODEL", "qwen2.5-7b")
     monkeypatch.setenv("LLM_BASE_URL", "http://llm.local/v1")
     monkeypatch.setenv("LLM_API_KEY", "secret-key")
@@ -506,9 +552,7 @@ def test_nl_search_keywords_only_retry_also_prunes_unmatched_words(
         )
 
     with _make_seeded_client(db_path, httpx.MockTransport(handler)) as client:
-        response = client.post(
-            "/search/nl", json={"query": "rare perfume from japan"}
-        )
+        response = client.post("/search/nl", json={"query": "rare perfume from japan"})
         body = response.json()
         assert response.status_code == 200
         assert body["applied_filters"] == {
@@ -795,7 +839,9 @@ def test_nl_search_all_empty_llm_answer_falls_back_to_rules(
         assert [e["id"] for e in body["results"]] == [DECANTS]
 
 
-@pytest.mark.parametrize("fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"])
+@pytest.mark.parametrize(
+    "fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"]
+)
 def test_nl_search_fts_syntax_in_query_returns_200_rules(
     seeded: TestClient,
     monkeypatch: pytest.MonkeyPatch,
@@ -807,7 +853,9 @@ def test_nl_search_fts_syntax_in_query_returns_200_rules(
     assert isinstance(rules_resp.json()["results"], list)
 
 
-@pytest.mark.parametrize("fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"])
+@pytest.mark.parametrize(
+    "fts_query", ['"a" OR b* NEAR(', 'NEAR( "x* ) -', "a AND OR NOT"]
+)
 def test_nl_search_fts_syntax_in_query_returns_200_llm(
     db_path: Path,
     monkeypatch: pytest.MonkeyPatch,

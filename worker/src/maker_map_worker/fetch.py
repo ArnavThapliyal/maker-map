@@ -1,8 +1,10 @@
 """Polite page fetching: robots.txt, per-host rate limit, timeouts, retries, JS fallback."""
 
 import asyncio
+import ipaddress
 import logging
 import re
+import socket
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -17,12 +19,20 @@ from .config import USER_AGENT, Settings
 
 if TYPE_CHECKING:
     from crawl4ai import AsyncWebCrawler
+    from playwright.async_api import Page as BrowserPage
+    from playwright.async_api import Route
 
 log = logging.getLogger(__name__)
 
 # Instagram forbids automated collection; handles are resolved through the open web only.
 BLOCKED_HOSTS = ("instagram.com",)
 MAX_REDIRECTS = 5
+ROBOTS_TTL_SECONDS = 6 * 60 * 60
+MAX_ROBOTS_CACHED = 1000
+# Shop pages are small; anything bigger is a download (catalogue PDF, video) not worth parsing.
+MAX_BODY_BYTES = 5 * 1024 * 1024
+# robots.txt is text/plain; a missing Content-Type is accepted as many small sites omit it.
+PAGE_CONTENT_TYPES = ("text/html", "application/xhtml+xml", "text/plain")
 
 # A page with this little visible text but scripts present was probably rendered client-side.
 JS_SHELL_TEXT_CHARS = 200
@@ -52,6 +62,13 @@ class BlockedHost(FetchError):
         super().__init__(url, "host is never fetched by the collector", retryable=False)
 
 
+class BlockedAddress(FetchError):
+    """The URL points at this machine or a private network, which the collector never reads."""
+
+    def __init__(self, url: str, reason: str) -> None:
+        super().__init__(url, reason, retryable=False)
+
+
 @dataclass(frozen=True)
 class Page:
     url: str
@@ -68,6 +85,29 @@ def host_of(url: str) -> str:
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
+def _path_segments(url: str) -> tuple[str, ...]:
+    return tuple(part for part in urlsplit(url).path.split("/") if part)
+
+
+def same_site(a: str, b: str) -> bool:
+    """Same host, and one path is a whole-segment prefix of the other.
+
+    Mirrors the API's draft matching: ko-fi.com/maker_a and ko-fi.com/maker_b are two
+    sellers on one platform, while a seller's own domain still matches its sub-pages.
+    """
+    if host_of(a) != host_of(b):
+        return False
+    path_a, path_b = _path_segments(a), _path_segments(b)
+    shorter = min(len(path_a), len(path_b))
+    return path_a[:shorter] == path_b[:shorter]
+
+
+def entry_url(url: str) -> str:
+    """The URL without query or fragment, so tracking parameters never become the website."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}{parts.path or '/'}"
+
+
 def host_in(url: str, domains: Iterable[str]) -> bool:
     """True when the URL's host (ignoring www. and m.) is one of the domains or under one."""
     host = host_of(url).removeprefix("m.")
@@ -76,6 +116,43 @@ def host_in(url: str, domains: Iterable[str]) -> bool:
 
 def is_blocked(url: str) -> bool:
     return host_in(url, BLOCKED_HOSTS)
+
+
+async def resolve_host(host: str) -> list[str]:
+    infos = await asyncio.get_running_loop().getaddrinfo(
+        host, None, type=socket.SOCK_STREAM
+    )
+    return [str(info[4][0]) for info in infos]
+
+
+def _is_public(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    return ip.is_global and not ip.is_multicast
+
+
+async def check_target(url: str) -> None:
+    """Refuse non-web schemes and any host that resolves to loopback, private or link-local.
+
+    Quick-Add input, redirects and links found on pages are all untrusted, and the worker
+    runs next to the API, SearXNG and the host's LM Studio, so none of those may be read.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https"):
+        raise BlockedAddress(
+            url, f"scheme {parts.scheme or '(none)'!r} is never fetched"
+        )
+    host = parts.hostname
+    if not host:
+        raise BlockedAddress(url, "URL has no host")
+    try:
+        addresses = [str(ipaddress.ip_address(host))]
+    except ValueError:
+        try:
+            addresses = await resolve_host(host)
+        except OSError as exc:
+            raise FetchError(url, f"DNS lookup failed: {exc}") from exc
+    if not addresses or not all(_is_public(address) for address in addresses):
+        raise BlockedAddress(url, "host resolves to a private or local address")
 
 
 class Throttle:
@@ -107,7 +184,7 @@ class Fetcher:
     def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
         self._settings = settings
         self._http = client
-        self._robots: dict[str, RobotFileParser] = {}
+        self._robots: dict[str, tuple[RobotFileParser, float]] = {}
         self._throttle = Throttle(settings.per_host_interval)
         self._browser = _Browser()
 
@@ -153,20 +230,25 @@ class Fetcher:
     async def allowed(self, url: str) -> bool:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
-        parser = self._robots.get(origin)
-        if parser is None:
-            parser = await self._load_robots(origin)
-            self._robots[origin] = parser
+        cached = self._robots.get(origin)
+        if cached is not None and time.monotonic() - cached[1] < ROBOTS_TTL_SECONDS:
+            return cached[0].can_fetch(USER_AGENT, url)
+        parser, lasting = await self._load_robots(origin)
+        if lasting:
+            if len(self._robots) >= MAX_ROBOTS_CACHED:
+                self._robots.pop(next(iter(self._robots)))
+            self._robots[origin] = (parser, time.monotonic())
         return parser.can_fetch(USER_AGENT, url)
 
-    async def _load_robots(self, origin: str) -> RobotFileParser:
+    async def _load_robots(self, origin: str) -> tuple[RobotFileParser, bool]:
+        """The parsed rules, and whether they may be cached (not a passing outage)."""
         parser = RobotFileParser(f"{origin}/robots.txt")
         try:
             response = await self._request(f"{origin}/robots.txt")
         except FetchError:
             # An unreachable robots.txt usually means the site is down; let the page fetch fail.
             parser.parse([])
-            return parser
+            return parser, False
         # Same reading of status codes as urllib.robotparser.RobotFileParser.read:
         # 401/403 and server errors forbid everything, other 4xx allow everything.
         status = response.status_code
@@ -176,7 +258,7 @@ class Fetcher:
             parser.parse([])
         else:
             parser.parse(response.text.splitlines())
-        return parser
+        return parser, status < 500
 
     async def _request(self, url: str) -> httpx.Response:
         attempts = self._settings.fetch_retries + 1
@@ -184,9 +266,10 @@ class Fetcher:
         for attempt in range(attempts):
             if attempt:
                 await asyncio.sleep(self._settings.retry_backoff * 2 ** (attempt - 1))
+            await check_target(url)
             await self._throttle.wait(host_of(url))
             try:
-                response = await self._http.get(url, follow_redirects=False)
+                response = await self._get_capped(url)
             except httpx.TransportError as exc:
                 last_error = f"{type(exc).__name__}: {exc}"
                 continue
@@ -194,6 +277,53 @@ class Fetcher:
                 return response
             last_error = f"HTTP {response.status_code}"
         raise FetchError(url, last_error)
+
+    async def _get_capped(self, url: str) -> httpx.Response:
+        """GET without following redirects, refusing non-page content and oversized bodies."""
+        async with self._http.stream("GET", url, follow_redirects=False) as streamed:
+            media_type = streamed.headers.get("content-type", "").split(";")[0].strip()
+            if (
+                streamed.status_code < 300
+                and media_type
+                and (media_type.lower() not in PAGE_CONTENT_TYPES)
+            ):
+                raise FetchError(url, f"not a web page ({media_type})", retryable=False)
+            declared = streamed.headers.get("content-length", "")
+            if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+                raise FetchError(url, "page is larger than 5 MB", retryable=False)
+            body = bytearray()
+            async for chunk in streamed.aiter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_BODY_BYTES:
+                    raise FetchError(url, "page is larger than 5 MB", retryable=False)
+        # aiter_bytes already undid any gzip/br, so the copy must not claim an encoding.
+        headers = [
+            (name, value)
+            for name, value in streamed.headers.multi_items()
+            if name.lower() not in ("content-encoding", "content-length")
+        ]
+        response = httpx.Response(
+            streamed.status_code,
+            headers=headers,
+            content=bytes(body),
+            request=streamed.request,
+        )
+        response.next_request = streamed.next_request
+        return response
+
+
+async def _route_public_only(route: "Route") -> None:
+    try:
+        await check_target(route.request.url)
+    except FetchError:
+        await route.abort()
+        return
+    await route.continue_()
+
+
+async def _guard_browser_page(page: "BrowserPage", **_: object) -> None:
+    # The rendered page's own scripts, redirects and subresources get the same address check.
+    await page.route("**/*", _route_public_only)
 
 
 class _Browser:
@@ -217,6 +347,9 @@ class _Browser:
         if crawler is None:
             crawler = AsyncWebCrawler(
                 config=BrowserConfig(headless=True, user_agent=USER_AGENT)
+            )
+            crawler.crawler_strategy.set_hook(
+                "on_page_context_created", _guard_browser_page
             )
             await crawler.start()
             self._crawler = crawler

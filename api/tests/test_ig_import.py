@@ -1,3 +1,6 @@
+import json
+import sqlite3
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -36,6 +39,41 @@ def test_instagram_saved_import_queues_and_redacts_in_list(
         "filename": "saved_posts.json",
         "content": content,
     }
+
+
+def test_finished_import_no_longer_stores_the_upload(
+    client: TestClient, db_path
+) -> None:
+    content = '{"saved_saved_media": [{"title": "oak.studio"}]}'
+    client.post(
+        "/imports/instagram-saved",
+        json={"filename": "saved_posts.json", "content": content},
+    )
+    job = claim(client, kinds=["ig_export_import"]).json()
+
+    client.post(
+        f"/jobs/{job['id']}/complete",
+        json={"worker_id": "worker-a", "result": {"notes": []}},
+    )
+
+    conn = sqlite3.connect(db_path)
+    stored = json.loads(conn.execute("SELECT payload FROM jobs").fetchone()[0])
+    conn.close()
+    assert stored == {"filename": "saved_posts.json", "size": len(content)}
+    assert client.get("/jobs").json()[0]["payload"] == stored
+
+
+def test_oversized_upload_is_refused_from_its_header(client: TestClient) -> None:
+    response = client.post(
+        "/imports/instagram-saved",
+        content=b"{}",
+        headers={
+            "Content-Type": "application/json",
+            "Content-Length": str(25 * 1024 * 1024),
+        },
+    )
+
+    assert response.status_code == 413
 
 
 def test_instagram_saved_accepts_html_and_counts_utf8_bytes(

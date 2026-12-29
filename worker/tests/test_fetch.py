@@ -6,12 +6,15 @@ from conftest import NOMINATIM, Rig, fixture_html
 from maker_map_worker.config import Settings
 from maker_map_worker.extract import parse_page, profiles, social_profile
 from maker_map_worker.fetch import (
+    MAX_BODY_BYTES,
+    BlockedAddress,
     BlockedHost,
     Fetcher,
     FetchError,
     Page,
     RobotsDisallowed,
     looks_like_js_shell,
+    same_site,
 )
 from maker_map_worker.geocode import Geocoder
 from maker_map_worker.score import link_confidence
@@ -108,6 +111,39 @@ def test_profiles_come_from_links_and_same_as() -> None:
     assert profiles(data) == {("instagram", "example.studio")}
 
 
+def test_link_text_stops_at_the_closing_tag() -> None:
+    html = (
+        "<html><head><title>Oak Shop</title></head><body>"
+        '<a href="/products/chair">Oak Chair</a>'
+        "<p>See our shipping policy and story.</p>"
+        "<script>var about = 'policy';</script>"
+        "<svg><title>icon</title></svg>"
+        '<a href="/shipping">Shipping</a></body></html>'
+    )
+
+    data = parse_page(Page("https://example.com/", 200, html, "2026-12-26T00:00:00Z"))
+
+    assert [(link.url, link.text) for link in data.links] == [
+        ("https://example.com/products/chair", "Oak Chair"),
+        ("https://example.com/shipping", "Shipping"),
+    ]
+    assert data.title == "Oak Shop"
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        ("https://ko-fi.com/maker_a", "https://ko-fi.com/maker_b", False),
+        ("https://example.com/", "https://www.example.com/about", True),
+        ("https://example.com/oak-workshop", "https://example.com/oak-workshop/", True),
+        ("https://example.com/oak", "https://example.com/oak-workshop", False),
+        ("https://example.com/", "https://example.org/", False),
+    ],
+)
+def test_same_site_needs_matching_host_and_path(a: str, b: str, expected: bool) -> None:
+    assert same_site(a, b) is expected
+
+
 @pytest.mark.parametrize(
     ("url", "expected"),
     [
@@ -168,6 +204,36 @@ async def test_geocoder_error_is_skipped(
     assert await Geocoder(NOMINATIM, http).city("Jaipur", "IN") is None
 
 
+async def test_geocoder_error_is_not_remembered(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    web.get(f"{NOMINATIM}/search").mock(
+        side_effect=[
+            httpx.Response(429),
+            httpx.Response(200, json=[{"lat": "26.91", "lon": "75.79"}]),
+        ]
+    )
+    geocoder = Geocoder(NOMINATIM, http)
+
+    first = await geocoder.city("Jaipur", "IN")
+    second = await geocoder.city("Jaipur", "IN")
+
+    assert (first, second) == (None, (26.91, 75.79))
+
+
+async def test_robots_server_error_is_not_remembered(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/robots.txt").mock(
+        side_effect=[httpx.Response(503), httpx.Response(404)]
+    )
+
+    first = await rig.fetcher.allowed("https://example.com/")
+    second = await rig.fetcher.allowed("https://example.com/")
+
+    assert (first, second) == (False, True)
+
+
 async def test_redirect_to_instagram_is_not_followed(
     rig: Rig, web: respx.MockRouter
 ) -> None:
@@ -192,3 +258,78 @@ async def test_same_site_redirect_is_followed(rig: Rig, web: respx.MockRouter) -
 
     assert page.url == "https://example.com/new"
     assert page.html == "<html>new</html>"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8000/jobs",
+        "http://[::1]/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/",
+        "http://192.168.1.10/",
+        "file:///etc/passwd",
+    ],
+)
+async def test_local_and_private_targets_are_never_requested(
+    rig: Rig, web: respx.MockRouter, url: str
+) -> None:
+    route = web.route().respond(200, html="<html>secret</html>")
+
+    with pytest.raises(BlockedAddress) as caught:
+        await rig.fetcher.get(url)
+
+    assert route.called is False
+    assert caught.value.retryable is False
+
+
+async def test_hostname_resolving_to_private_address_is_blocked(
+    rig: Rig, web: respx.MockRouter, public_dns: dict[str, list[str]]
+) -> None:
+    public_dns["host.docker.internal"] = ["192.168.65.254"]
+    route = web.route().respond(200, html="<html>models</html>")
+
+    with pytest.raises(BlockedAddress):
+        await rig.fetcher.get("http://host.docker.internal:1234/v1/models")
+
+    assert route.called is False
+
+
+async def test_redirect_to_private_address_is_not_followed(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/go").respond(
+        302, headers={"Location": "http://169.254.169.254/latest/meta-data/"}
+    )
+    metadata = web.get(url__regex=r"http://169\.254\.169\.254/.*").respond(200)
+
+    with pytest.raises(BlockedAddress):
+        await rig.fetcher.get("https://example.com/go")
+
+    assert metadata.called is False
+
+
+async def test_non_page_content_is_refused(rig: Rig, web: respx.MockRouter) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/catalogue.pdf").respond(
+        200, content=b"%PDF-1.7", headers={"Content-Type": "application/pdf"}
+    )
+
+    with pytest.raises(FetchError) as caught:
+        await rig.fetcher.get("https://example.com/catalogue.pdf")
+
+    assert "not a web page" in caught.value.reason
+    assert caught.value.retryable is False
+
+
+async def test_oversized_page_is_refused(rig: Rig, web: respx.MockRouter) -> None:
+    web.get("https://example.com/robots.txt").respond(404)
+    web.get("https://example.com/huge").respond(
+        200, html="<html>" + "x" * (MAX_BODY_BYTES + 1) + "</html>"
+    )
+
+    with pytest.raises(FetchError) as caught:
+        await rig.fetcher.get("https://example.com/huge")
+
+    assert "larger than 5 MB" in caught.value.reason

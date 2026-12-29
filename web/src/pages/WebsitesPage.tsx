@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router'
 import type { Entity } from '../api/types'
-import { EntityResults } from '../components/EntityCard'
+import { EntityResults, MoreResults } from '../components/EntityCard'
 import { SearchControls } from '../components/SearchControls'
 import { filtersFromParams, useEntitySearch, withParam } from '../search'
 
@@ -78,6 +78,7 @@ export function WebsitesPage() {
             ))}
           </>
         )}
+        <MoreResults count={data?.length} />
       </div>
     </section>
   )

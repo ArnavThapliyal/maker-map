@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from pydantic import JsonValue
 from typing_extensions import TypedDict
 
+from .db import write_tx
 from .records import (
     DraftStatus,
     EntityRecord,
@@ -104,7 +105,7 @@ Clock = Callable[[], str]
 def create_entity(
     conn: sqlite3.Connection, record: EntityRecord, now: Clock = utc_now
 ) -> EntityRecord:
-    with conn:
+    with write_tx(conn):
         if _exists(conn, record["id"]):
             raise ConflictError(f"entity {record['id']!r} already exists")
         _write(conn, record, now(), keep_flags=False)
@@ -114,7 +115,7 @@ def create_entity(
 def replace_entity(
     conn: sqlite3.Connection, record: EntityRecord, now: Clock = utc_now
 ) -> EntityRecord:
-    with conn:
+    with write_tx(conn):
         if not _exists(conn, record["id"]):
             raise NotFoundError(record["id"])
         _write(conn, record, now(), keep_flags="flags" not in record)
@@ -124,12 +125,12 @@ def replace_entity(
 def upsert_entity(
     conn: sqlite3.Connection, record: EntityRecord, now: Clock = utc_now
 ) -> None:
-    with conn:
+    with write_tx(conn):
         _write(conn, record, now(), keep_flags="flags" not in record)
 
 
 def delete_entity(conn: sqlite3.Connection, entity_id: str) -> None:
-    with conn:
+    with write_tx(conn):
         conn.execute("DELETE FROM entities_fts WHERE entity_id = ?", (entity_id,))
         cursor = conn.execute("DELETE FROM entities WHERE id = ?", (entity_id,))
         if cursor.rowcount == 0:
@@ -157,6 +158,13 @@ def search_entities(
         where.append("entities_fts MATCH ?")
         params.append(match)
         order.insert(0, "bm25(entities_fts)")
+    # Open or rechecking flags mean the record may be wrong, so it goes after every
+    # record without one, whatever its match quality.
+    order.insert(
+        0,
+        "EXISTS (SELECT 1 FROM flags f WHERE f.entity_id = e.id"
+        " AND f.status IN ('open', 'rechecking'))",
+    )
 
     for column in ("entity_type", "origin_country", "price_tier"):
         value = getattr(filters, column)
@@ -371,7 +379,7 @@ def add_flag(
     now: Clock = utc_now,
 ) -> tuple[FlagRow, JobRow]:
     created_at = now()
-    with conn:
+    with write_tx(conn):
         if not _exists(conn, entity_id):
             raise NotFoundError(entity_id)
         flag_id = _row_id(
@@ -401,12 +409,21 @@ def list_flags(conn: sqlite3.Connection, status: FlagStatus | None) -> list[Flag
 def set_flag_status(
     conn: sqlite3.Connection, flag_id: int, status: FlagStatus
 ) -> FlagRow:
-    with conn:
+    with write_tx(conn):
         cursor = conn.execute(
             "UPDATE flags SET status = ? WHERE id = ?", (status, flag_id)
         )
         if cursor.rowcount == 0:
             raise NotFoundError(str(flag_id))
+        if status in ("resolved", "dismissed"):
+            # The user has settled the flag; a re-check still waiting in the queue would
+            # reopen it when it runs.
+            conn.execute(
+                "UPDATE jobs SET status = 'failed', error = 'flag closed by the user', "
+                "updated_at = ? WHERE kind = 'reverify' AND status = 'queued' "
+                "AND json_extract(payload, '$.flag_id') = ?",
+                (utc_now(), flag_id),
+            )
     return _get_flag(conn, flag_id)
 
 
@@ -439,7 +456,7 @@ def enqueue_jobs(
     conn: sqlite3.Connection, kind: str, payloads: list[JsonValue], now: Clock = utc_now
 ) -> list[JobRow]:
     created_at = now()
-    with conn:
+    with write_tx(conn):
         ids = [_insert_job(conn, kind, p, created_at) for p in payloads]
     return [_get_job(conn, i) for i in ids]
 
@@ -485,6 +502,8 @@ def without_upload(kind: str, payload: JsonValue) -> JsonValue:
     if kind == "ig_export_import" and isinstance(payload, dict):
         filename = payload.get("filename")
         content = payload.get("content")
+        if content is None and "size" in payload:
+            return payload
         size = len(content.encode("utf-8")) if isinstance(content, str) else 0
         return {"filename": filename, "size": size}
     return payload
@@ -520,10 +539,12 @@ def claim_job(
     lease_expires_at = _plus(current, LEASE)
     kind_sql = ""
     kind_params: list[str] = []
-    if kinds:
+    if kinds is not None:
+        if not kinds:
+            return None
         kind_sql = f" AND kind IN ({', '.join('?' for _ in kinds)})"
         kind_params = list(kinds)
-    with conn:
+    with write_tx(conn):
         # A job whose worker died on its last allowed attempt would otherwise be reclaimed forever.
         expired = conn.execute(
             "SELECT id, payload FROM jobs "
@@ -558,7 +579,7 @@ def heartbeat_job(
     conn: sqlite3.Connection, job_id: int, worker_id: str, now: Clock = utc_now
 ) -> JobRow:
     current = now()
-    with conn:
+    with write_tx(conn):
         _require_owned(conn, job_id, worker_id)
         conn.execute(
             "UPDATE jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ?",
@@ -577,7 +598,7 @@ def complete_job(
 ) -> tuple[JobRow, DraftRow | None]:
     current = now()
     draft_id: int | None = None
-    with conn:
+    with write_tx(conn):
         job = _require_owned(conn, job_id, worker_id)
         _release_job(
             conn,
@@ -618,7 +639,7 @@ def fail_job(
     now: Clock = utc_now,
 ) -> JobRow:
     current = now()
-    with conn:
+    with write_tx(conn):
         job = _require_owned(conn, job_id, worker_id)
         requeue = retryable and job["attempts"] < MAX_ATTEMPTS
         status: JobStatus = "queued" if requeue else "failed"
@@ -649,6 +670,13 @@ def _release_job(
             job_id,
         ),
     )
+    if status in ("done", "failed"):
+        # The worker has read the upload for the last time; keeping megabytes of export
+        # in every row makes each GET /jobs re-read them.
+        conn.execute(
+            "UPDATE jobs SET payload = ? WHERE id = ? AND kind = 'ig_export_import'",
+            (json.dumps(without_upload("ig_export_import", payload)), job_id),
+        )
     # A failed job, or a finished one with nothing new, hands the flag back to the user;
     # a draft keeps it in 'rechecking' until the draft is approved or rejected.
     if status == "failed" or (status == "done" and not has_draft):
@@ -683,8 +711,12 @@ def _flag_id_of(payload: JsonValue) -> int | None:
 def _set_linked_flag(
     conn: sqlite3.Connection, flag_id: int | None, status: FlagStatus
 ) -> None:
+    # Jobs and drafts only move flags the user has not closed; a dismissal stays dismissed.
     if flag_id is not None:
-        conn.execute("UPDATE flags SET status = ? WHERE id = ?", (status, flag_id))
+        conn.execute(
+            "UPDATE flags SET status = ? WHERE id = ? AND status IN ('open', 'rechecking')",
+            (status, flag_id),
+        )
 
 
 def _draft_target(
@@ -706,11 +738,11 @@ def _draft_target(
             return row["entity_id"]
     website = draft.get("website")
     if website:
-        host = _host(website)
         for row in conn.execute(
-            "SELECT id, website FROM entities WHERE website LIKE ?", (f"%{host}%",)
+            "SELECT id, website FROM entities WHERE instr(lower(website), ?) > 0",
+            (_host(website),),
         ):
-            if _host(row["website"]) == host:
+            if same_site(row["website"], website):
                 return row["id"]
     return None
 
@@ -718,6 +750,23 @@ def _draft_target(
 def _host(url: str) -> str:
     host = (urlsplit(url).hostname or "").lower()
     return host.removeprefix("www.")
+
+
+def _path_segments(url: str) -> tuple[str, ...]:
+    return tuple(part for part in urlsplit(url).path.split("/") if part)
+
+
+def same_site(a: str, b: str) -> bool:
+    """Same host, and one path is a whole-segment prefix of the other.
+
+    Hosts alone are not enough: ko-fi.com/maker_a and ko-fi.com/maker_b are two sellers
+    on one platform. A seller's own domain still matches its sub-pages.
+    """
+    if _host(a) != _host(b):
+        return False
+    path_a, path_b = _path_segments(a), _path_segments(b)
+    shorter = min(len(path_a), len(path_b))
+    return path_a[:shorter] == path_b[:shorter]
 
 
 def list_drafts(conn: sqlite3.Connection, status: DraftStatus | None) -> list[DraftRow]:
@@ -737,7 +786,7 @@ def approve_draft(
     conn: sqlite3.Connection, draft_id: int, now: Clock = utc_now
 ) -> EntityRecord:
     current = now()
-    with conn:
+    with write_tx(conn):
         draft = _pending_draft(conn, draft_id)
         record = draft["record"]
         # Flags belong to the published record; a draft must not erase or replace them.
@@ -760,7 +809,7 @@ def reject_draft(
     conn: sqlite3.Connection, draft_id: int, note: str | None, now: Clock = utc_now
 ) -> DraftRow:
     current = now()
-    with conn:
+    with write_tx(conn):
         draft = _pending_draft(conn, draft_id)
         _set_linked_flag(conn, draft["flag_id"], "open")
         _set_draft_status(conn, draft_id, "rejected", note, current)
@@ -826,7 +875,7 @@ def record_recent_view(
     conn: sqlite3.Connection, entity_id: str, now: Clock = _utc_now_precise
 ) -> None:
     viewed_at = now()
-    with conn:
+    with write_tx(conn):
         if not _exists(conn, entity_id):
             raise NotFoundError(entity_id)
         # Delete + insert advances rowid so re-views within the same timestamp tick still move to front.

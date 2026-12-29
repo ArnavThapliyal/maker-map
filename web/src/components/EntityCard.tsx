@@ -1,6 +1,7 @@
+import { useSearchParams } from 'react-router'
 import type { Entity } from '../api/types'
-import { hasOpenFlags, label } from '../format'
-import { useDrawer } from '../search'
+import { hasOpenFlags, label, safeHttpUrl } from '../format'
+import { MAX_LIMIT, PAGE_SIZE, limitFromParams, useDrawer, withParam } from '../search'
 
 export function EntityCard({ entity }: { entity: Entity }) {
   const { open } = useDrawer()
@@ -36,7 +37,7 @@ export function EntityCard({ entity }: { entity: Entity }) {
           <>
             <dt>Website</dt>
             <dd>
-              <a href={entity.website} target="_blank" rel="noreferrer">
+              <a href={safeHttpUrl(entity.website)} target="_blank" rel="noreferrer">
                 {entity.website}
               </a>
             </dd>
@@ -76,5 +77,25 @@ export function EntityResults({ data, isPending, error, empty = 'No matching rec
         <EntityCard key={entity.id} entity={entity} />
       ))}
     </div>
+  )
+}
+
+interface MoreProps {
+  /** How many records the current request returned. */
+  count: number | undefined
+}
+
+/** "Show more" for a list cut off at the request limit; past the API maximum, says so. */
+export function MoreResults({ count }: MoreProps) {
+  const [params, setParams] = useSearchParams()
+  const limit = limitFromParams(params)
+  if (count === undefined || count < limit) return null
+  if (limit >= MAX_LIMIT) {
+    return <p className="hint">Showing the first {MAX_LIMIT} records. Narrow the filters to see the rest.</p>
+  }
+  return (
+    <button type="button" onClick={() => setParams((prev) => withParam(prev, 'limit', String(limit + PAGE_SIZE)))}>
+      Show more
+    </button>
   )
 }

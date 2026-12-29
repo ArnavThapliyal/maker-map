@@ -217,3 +217,37 @@ def test_missing_draft_is_404(client: TestClient) -> None:
 
 def test_invalid_draft_status_filter_is_422(client: TestClient) -> None:
     assert client.get("/drafts", params={"status": "maybe"}).status_code == 422
+
+
+def _published_on(client: TestClient, website: str) -> None:
+    record = new_maker() | {
+        "id": "maker-a",
+        "name": "Maker A",
+        "website": website,
+        "handles": [{"platform": "instagram", "username": "maker.a"}],
+    }
+    assert client.post("/entities", json=record).status_code == 201
+
+
+def test_draft_for_another_seller_on_the_same_platform_is_new(
+    client: TestClient,
+) -> None:
+    _published_on(client, "https://ko-fi.com/maker_a")
+    queue_one(client)
+
+    draft = submit(client, new_maker() | {"website": "https://ko-fi.com/maker_b"})
+
+    assert draft["target_entity_id"] is None
+
+
+def test_draft_for_a_page_of_a_published_site_targets_that_seller(
+    client: TestClient,
+) -> None:
+    _published_on(client, "https://maker-a.example.org/")
+    queue_one(client)
+
+    draft = submit(
+        client, new_maker() | {"website": "https://www.maker-a.example.org/about"}
+    )
+
+    assert draft["target_entity_id"] == "maker-a"

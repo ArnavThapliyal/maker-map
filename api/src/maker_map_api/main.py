@@ -1,8 +1,12 @@
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
+from starlette.responses import Response
 
 from . import config, db, duty
 from .routes import drafts, duty as duty_routes, entities, flags, queue, recent, search
@@ -30,6 +34,20 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+
+    @app.middleware("http")
+    async def refuse_oversized_upload(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        # Checked on the header so a huge body is refused before FastAPI reads it.
+        if request.url.path == "/imports/instagram-saved":
+            length = request.headers.get("content-length", "")
+            if length.isdigit() and int(length) > queue.MAX_IG_REQUEST_BYTES:
+                return JSONResponse(
+                    {"detail": [{"path": "$", "message": "upload is too large"}]},
+                    status_code=413,
+                )
+        return await call_next(request)
 
     @app.get("/health")
     def health() -> dict[str, str]:

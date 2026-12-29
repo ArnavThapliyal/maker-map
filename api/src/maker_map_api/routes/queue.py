@@ -12,6 +12,11 @@ from ..validation import ValidationIssue, require_valid
 router = APIRouter(tags=["queue"])
 
 
+MAX_IG_EXPORT_BYTES = 5 * 1024 * 1024
+# JSON escaping can grow the export inside the request body; refuse anything far larger
+# before it is read and parsed.
+MAX_IG_REQUEST_BYTES = 4 * MAX_IG_EXPORT_BYTES
+
 WorkerId = Annotated[str, Field(min_length=1, max_length=200)]
 
 
@@ -21,7 +26,8 @@ class QuickAddIn(BaseModel):
 
 class IgExportImportIn(BaseModel):
     filename: Annotated[str, Field(min_length=1, max_length=255)]
-    content: str
+    # A character is at least one UTF-8 byte, so this bounds the parsed string too.
+    content: Annotated[str, Field(max_length=MAX_IG_EXPORT_BYTES)]
 
 
 class ClaimIn(BaseModel):
@@ -83,9 +89,6 @@ def quick_add(conn: Conn, body: QuickAddIn) -> list[repository.JobRow]:
     if issues:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, detail=issues)
     return repository.enqueue_jobs(conn, "quick_add", payloads)
-
-
-MAX_IG_EXPORT_BYTES = 5 * 1024 * 1024
 
 
 @router.post("/imports/instagram-saved", status_code=status.HTTP_201_CREATED)

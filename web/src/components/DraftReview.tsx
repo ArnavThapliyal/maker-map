@@ -27,7 +27,8 @@ const FIELDS: (keyof Entity)[] = [
 ]
 
 function show(value: Entity[keyof Entity] | undefined): string {
-  if (value === undefined) return '—'
+  // The API stores a missing list as [], while drafts leave it out: both mean "none".
+  if (value === undefined || (Array.isArray(value) && value.length === 0)) return '—'
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
@@ -95,6 +96,8 @@ export function DraftReview({ draftId, onDone }: Props) {
   if (error) return <p role="alert">Could not load draft {draftId}: {error.message}</p>
 
   const { draft, current } = data
+  // Approving an update keeps the target's id, whatever id the worker proposed.
+  const record = draft.target_entity_id ? { ...draft.record, id: draft.target_entity_id } : draft.record
   const reviewed = approve.isSuccess || reject.isSuccess || draft.status !== 'pending'
   const busy = approve.isPending || reject.isPending
   const failure = approve.error ?? reject.error
@@ -114,8 +117,8 @@ export function DraftReview({ draftId, onDone }: Props) {
           </tr>
         </thead>
         <tbody>
-          {FIELDS.filter((f) => draft.record[f] !== undefined || current?.[f] !== undefined).map((field) => {
-            const next = show(draft.record[field])
+          {FIELDS.filter((f) => record[f] !== undefined || current?.[f] !== undefined).map((field) => {
+            const next = show(record[field])
             const before = current ? show(current[field]) : null
             const changed = current !== null && before !== next
             return (
