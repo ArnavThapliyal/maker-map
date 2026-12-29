@@ -214,6 +214,20 @@ def test_unsafe_or_incomplete_values_are_rejected(
     assert client.get("/entities").json() == []
 
 
+def test_record_listing_one_handle_twice_is_422_not_409(client: TestClient) -> None:
+    record = new_maker() | {
+        "handles": [
+            {"platform": "instagram", "username": "new.maker"},
+            {"platform": "instagram", "username": "New.Maker"},
+        ]
+    }
+
+    response = client.post("/entities", json=record)
+
+    assert response.status_code == 422
+    assert "listed twice" in _message(response, "$.handles[1]")
+
+
 def _message(response, path: str) -> str:
     return next(
         issue["message"] for issue in response.json()["detail"] if issue["path"] == path

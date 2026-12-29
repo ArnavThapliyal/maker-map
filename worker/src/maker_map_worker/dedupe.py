@@ -1,7 +1,7 @@
 """Find an existing entity for the same seller so the draft reuses its id."""
 
 from .api_client import ApiClient, JsonObject
-from .fetch import host_of
+from .fetch import host_of, same_site
 from .resolve import Handle, same_handle
 
 
@@ -21,7 +21,7 @@ def matches(entity: JsonObject, handles: list[Handle], website: str | None) -> b
     if (
         website
         and isinstance(website_value, str)
-        and host_of(website_value) == host_of(website)
+        and same_site(website_value, website)
     ):
         return True
     return any(same_handle(a, b) for a in entity_handles(entity) for b in handles)

@@ -1,4 +1,6 @@
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from importlib.resources import files
 from pathlib import Path
 
@@ -12,6 +14,22 @@ def connect(path: Path) -> sqlite3.Connection:
     # Per-connection setting; without it ON DELETE CASCADE is ignored.
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+@contextmanager
+def write_tx(conn: sqlite3.Connection) -> Iterator[None]:
+    """A transaction that holds the write lock from its first statement.
+
+    sqlite3 only issues BEGIN before the first INSERT/UPDATE/DELETE, so a guard SELECT
+    (draft still pending, job still owned) would otherwise run before the lock and two
+    requests could both pass it. BEGIN IMMEDIATE makes check-then-write atomic.
+    """
+    if conn.in_transaction:
+        yield
+        return
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        yield
 
 
 # CREATE TABLE IF NOT EXISTS leaves a Stage 1 jobs table without these columns.

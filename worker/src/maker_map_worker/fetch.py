@@ -83,6 +83,29 @@ def host_of(url: str) -> str:
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
 
+def _path_segments(url: str) -> tuple[str, ...]:
+    return tuple(part for part in urlsplit(url).path.split("/") if part)
+
+
+def same_site(a: str, b: str) -> bool:
+    """Same host, and one path is a whole-segment prefix of the other.
+
+    Mirrors the API's draft matching: ko-fi.com/maker_a and ko-fi.com/maker_b are two
+    sellers on one platform, while a seller's own domain still matches its sub-pages.
+    """
+    if host_of(a) != host_of(b):
+        return False
+    path_a, path_b = _path_segments(a), _path_segments(b)
+    shorter = min(len(path_a), len(path_b))
+    return path_a[:shorter] == path_b[:shorter]
+
+
+def entry_url(url: str) -> str:
+    """The URL without query or fragment, so tracking parameters never become the website."""
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}{parts.path or '/'}"
+
+
 def host_in(url: str, domains: Iterable[str]) -> bool:
     """True when the URL's host (ignoring www. and m.) is one of the domains or under one."""
     host = host_of(url).removeprefix("m.")

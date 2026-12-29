@@ -84,6 +84,39 @@ def test_patch_flag_status_persists_and_shows_on_entity(seeded: TestClient) -> N
     assert "note" not in entity_flags[0]
 
 
+def test_dismissing_a_flag_cancels_its_queued_recheck(seeded: TestClient) -> None:
+    flag_id = seeded.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"}).json()[
+        "flag"
+    ]["id"]
+
+    seeded.patch(f"/flags/{flag_id}", json={"status": "dismissed"})
+    claimed = seeded.post("/jobs/claim", json={"worker_id": "w"})
+
+    assert claimed.status_code == 204
+    assert [j["status"] for j in seeded.get("/jobs").json()] == ["failed"]
+    assert _flag_status(seeded, flag_id) == "dismissed"
+
+
+def test_recheck_finishing_after_dismissal_leaves_flag_dismissed(
+    seeded: TestClient,
+) -> None:
+    flag_id = seeded.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"}).json()[
+        "flag"
+    ]["id"]
+    job = seeded.post("/jobs/claim", json={"worker_id": "w"}).json()
+    seeded.patch(f"/flags/{flag_id}", json={"status": "dismissed"})
+
+    seeded.post(
+        f"/jobs/{job['id']}/complete", json={"worker_id": "w", "result": {"notes": []}}
+    )
+
+    assert _flag_status(seeded, flag_id) == "dismissed"
+
+
+def _flag_status(client: TestClient, flag_id: int) -> str:
+    return next(f["status"] for f in client.get("/flags").json() if f["id"] == flag_id)
+
+
 def test_list_flags_includes_entity_name(seeded: TestClient) -> None:
     flags = seeded.get("/flags", params={"status": "open"}).json()
 

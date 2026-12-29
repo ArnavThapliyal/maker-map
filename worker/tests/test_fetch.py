@@ -14,6 +14,7 @@ from maker_map_worker.fetch import (
     Page,
     RobotsDisallowed,
     looks_like_js_shell,
+    same_site,
 )
 from maker_map_worker.geocode import Geocoder
 from maker_map_worker.score import link_confidence
@@ -108,6 +109,39 @@ def test_profiles_come_from_links_and_same_as() -> None:
     )
 
     assert profiles(data) == {("instagram", "example.studio")}
+
+
+def test_link_text_stops_at_the_closing_tag() -> None:
+    html = (
+        "<html><head><title>Oak Shop</title></head><body>"
+        '<a href="/products/chair">Oak Chair</a>'
+        "<p>See our shipping policy and story.</p>"
+        "<script>var about = 'policy';</script>"
+        "<svg><title>icon</title></svg>"
+        '<a href="/shipping">Shipping</a></body></html>'
+    )
+
+    data = parse_page(Page("https://example.com/", 200, html, "2026-12-26T00:00:00Z"))
+
+    assert [(link.url, link.text) for link in data.links] == [
+        ("https://example.com/products/chair", "Oak Chair"),
+        ("https://example.com/shipping", "Shipping"),
+    ]
+    assert data.title == "Oak Shop"
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "expected"),
+    [
+        ("https://ko-fi.com/maker_a", "https://ko-fi.com/maker_b", False),
+        ("https://example.com/", "https://www.example.com/about", True),
+        ("https://example.com/oak-workshop", "https://example.com/oak-workshop/", True),
+        ("https://example.com/oak", "https://example.com/oak-workshop", False),
+        ("https://example.com/", "https://example.org/", False),
+    ],
+)
+def test_same_site_needs_matching_host_and_path(a: str, b: str, expected: bool) -> None:
+    assert same_site(a, b) is expected
 
 
 @pytest.mark.parametrize(

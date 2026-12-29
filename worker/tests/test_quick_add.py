@@ -235,6 +235,31 @@ async def test_existing_entity_with_same_handle_keeps_its_id(
     assert SCHEMA.errors(result["draft"]) == []
 
 
+async def test_second_seller_on_a_shared_platform_keeps_its_own_path_and_id(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    serve_site(
+        web,
+        "https://ko-fi.com",
+        {
+            "/claystudio": "site/index.html",
+            "/about.html": "site/about.html",
+            "/shipping.html": "site/shipping.html",
+        },
+    )
+    search_results(web, [])
+    existing = {"id": "oak-workshop", "website": "https://ko-fi.com/oakworkshop"}
+    web.get(f"{API}/entities").respond(200, json=[existing])
+    url = "https://ko-fi.com/claystudio"
+
+    result = await rig.collector.quick_add(
+        {"input_kind": "website", "raw": url, "domain": "ko-fi.com", "url": url}
+    )
+
+    assert result["draft"]["website"] == "https://ko-fi.com/claystudio"
+    assert result["draft"]["id"] == "example-clay-studio"
+
+
 async def test_site_without_country_or_scope_gives_no_draft(
     rig: Rig, web: respx.MockRouter
 ) -> None:

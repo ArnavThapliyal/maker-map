@@ -36,7 +36,36 @@ def validate_record(
     errors = sorted(
         validator.iter_errors(record), key=lambda e: list(map(str, e.absolute_path))
     )
-    return [{"path": _json_path(e), "message": e.message} for e in errors]
+    issues: list[ValidationIssue] = [
+        {"path": _json_path(e), "message": e.message} for e in errors
+    ]
+    return issues + _duplicate_handles(record)
+
+
+def _duplicate_handles(record: JsonValue) -> list[ValidationIssue]:
+    # The handles table is unique on (platform, username) ignoring case, so a record that
+    # lists one handle twice would otherwise fail as "belongs to another entity".
+    handles = record.get("handles") if isinstance(record, dict) else None
+    if not isinstance(handles, list):
+        return []
+    seen: set[tuple[str, str]] = set()
+    issues: list[ValidationIssue] = []
+    for i, handle in enumerate(handles):
+        if not isinstance(handle, dict):
+            continue
+        platform, username = handle.get("platform"), handle.get("username")
+        if not isinstance(platform, str) or not isinstance(username, str):
+            continue
+        key = (platform.lower(), username.lower())
+        if key in seen:
+            issues.append(
+                {
+                    "path": f"$.handles[{i}]",
+                    "message": f"handle {platform}:{username} is listed twice",
+                }
+            )
+        seen.add(key)
+    return issues
 
 
 def require_valid(

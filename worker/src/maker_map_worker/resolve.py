@@ -24,7 +24,7 @@ from .extract import (
     profiles,
     social_profile,
 )
-from .fetch import Fetcher, FetchError, Page, host_of, now_iso
+from .fetch import Fetcher, FetchError, Page, entry_url, host_of, now_iso
 from .search import SearchResult, SearchUnavailable, SearxClient
 
 log = logging.getLogger(__name__)
@@ -71,11 +71,6 @@ def same_handle(a: Handle, b: Handle) -> bool:
     return a[0] == b[0] and a[1].lower() == b[1].lower()
 
 
-def site_root(url: str) -> str:
-    parts = urlsplit(url)
-    return f"{parts.scheme}://{parts.netloc}/"
-
-
 @dataclass
 class Resolution:
     resolved_kind: ResolvedKind
@@ -89,7 +84,9 @@ class Resolution:
 
     @property
     def website(self) -> str | None:
-        return site_root(self.pages[0].url) if self.pages else None
+        # The first page is the seller's entry point: keep its path, since a shop on a
+        # shared platform (ko-fi.com/<name>) is identified by it.
+        return entry_url(self.pages[0].url) if self.pages else None
 
     def links_handle(self, handle: Handle) -> bool:
         return any(same_handle(handle, h) for h in self.site_profiles)
