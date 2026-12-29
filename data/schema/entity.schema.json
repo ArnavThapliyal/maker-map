@@ -6,44 +6,47 @@
   "additionalProperties": false,
   "required": ["id", "entity_type", "name", "origin_country", "shipping_scope", "categories", "sources"],
   "properties": {
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 100 },
     "entity_type": { "enum": ["maker", "website_platform"] },
-    "name": { "type": "string", "minLength": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
     "handles": {
       "type": "array",
+      "maxItems": 20,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["platform", "username"],
         "properties": {
-          "platform": { "type": "string", "minLength": 1 },
-          "username": { "type": "string", "minLength": 1 },
-          "url": { "type": "string", "format": "uri" }
+          "platform": { "type": "string", "minLength": 1, "maxLength": 50 },
+          "username": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "url": { "$ref": "#/$defs/web_url" }
         }
       }
     },
     "origin_country": { "$ref": "#/$defs/country" },
-    "origin_region": { "type": "string" },
+    "origin_region": { "type": "string", "minLength": 1, "maxLength": 100 },
     "shipping_scope": { "enum": ["international", "domestic_only", "single_state"] },
-    "ships_to": { "type": "array", "items": { "$ref": "#/$defs/country" }, "uniqueItems": true },
-    "categories": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "uniqueItems": true },
-    "offering_summary": { "type": "string" },
+    "ships_to": { "type": "array", "items": { "$ref": "#/$defs/country" }, "uniqueItems": true, "maxItems": 250 },
+    "categories": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 50 }, "minItems": 1, "maxItems": 20, "uniqueItems": true },
+    "offering_summary": { "type": "string", "maxLength": 2000 },
     "formats": {
       "type": "array",
       "uniqueItems": true,
-      "items": { "type": "string", "minLength": 1 },
+      "maxItems": 20,
+      "items": { "type": "string", "minLength": 1, "maxLength": 50 },
       "description": "Open vocabulary. Suggested: decants, retail_pack, partials, custom_rings, made_to_order, ready_made, kits."
     },
-    "size_options": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+    "size_options": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 50 }, "uniqueItems": true, "maxItems": 50 },
     "price_tier": { "enum": ["budget", "mid", "premium"] },
-    "bio": { "type": "string" },
-    "website": { "type": "string", "format": "uri" },
+    "bio": { "type": "string", "maxLength": 5000 },
+    "website": { "$ref": "#/$defs/web_url" },
     "location": {
       "type": "object",
       "additionalProperties": false,
       "required": ["city"],
+      "dependentRequired": { "lat": ["lng"], "lng": ["lat"] },
       "properties": {
-        "city": { "type": "string", "minLength": 1 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 100 },
         "lat": { "type": "number", "minimum": -90, "maximum": 90 },
         "lng": { "type": "number", "minimum": -180, "maximum": 180 }
       }
@@ -51,12 +54,13 @@
     "sources": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 50,
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["url", "retrieved_at", "method"],
         "properties": {
-          "url": { "type": "string", "format": "uri" },
+          "url": { "$ref": "#/$defs/web_url" },
           "retrieved_at": { "type": "string", "format": "date-time" },
           "method": { "enum": ["quick_add", "web_search", "site_crawl", "ig_export", "manual_fix"] }
         }
@@ -72,16 +76,23 @@
         "properties": {
           "id": { "type": "integer", "minimum": 1, "description": "Assigned by the local database; ignored on import." },
           "type": { "enum": ["wrong_link", "dead_url", "wrong_scope", "other"] },
-          "note": { "type": "string" },
+          "note": { "type": "string", "maxLength": 2000 },
           "created_at": { "type": "string", "format": "date-time" },
           "status": { "enum": ["open", "rechecking", "resolved", "dismissed"] }
         }
       }
     }
   },
-  "if": { "properties": { "shipping_scope": { "const": "single_state" } } },
+  "if": { "required": ["shipping_scope"], "properties": { "shipping_scope": { "const": "single_state" } } },
   "then": { "required": ["origin_region"] },
   "$defs": {
-    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "ISO 3166-1 alpha-2" }
+    "country": { "type": "string", "pattern": "^[A-Z]{2}$", "description": "ISO 3166-1 alpha-2" },
+    "web_url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://[^\\s/]+",
+      "maxLength": 2000,
+      "description": "Only http and https: these URLs become links in the dashboard."
+    }
   }
 }

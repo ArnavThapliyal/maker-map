@@ -49,7 +49,9 @@ def response_schema(entity: EntitySchema) -> JsonObject:
     """Entity-schema fields made nullable, all required, so strict structured output accepts it."""
     properties: JsonObject = {}
     for name in EXTRACTED_FIELDS:
-        prop = _inline_refs(copy.deepcopy(entity.property(name)), entity)
+        prop = _drop_size_limits(
+            _inline_refs(copy.deepcopy(entity.property(name)), entity)
+        )
         if prop.get("type") == "array":
             prop.pop("minItems", None)
             prop.pop("uniqueItems", None)
@@ -61,13 +63,26 @@ def response_schema(entity: EntitySchema) -> JsonObject:
     assert isinstance(location_props, dict)
     city = location_props["city"]
     assert isinstance(city, dict)
-    properties["city"] = {"anyOf": [copy.deepcopy(city), {"type": "null"}]}
+    properties["city"] = {
+        "anyOf": [_drop_size_limits(copy.deepcopy(city)), {"type": "null"}]
+    }
     return {
         "type": "object",
         "additionalProperties": False,
         "required": list(properties),
         "properties": properties,
     }
+
+
+def _drop_size_limits(prop: JsonObject) -> JsonObject:
+    # Strict structured output rejects some length keywords; the entity schema still checks
+    # them when the draft is validated, so an over-long answer is refused there.
+    prop.pop("maxLength", None)
+    prop.pop("maxItems", None)
+    items = prop.get("items")
+    if isinstance(items, dict):
+        prop["items"] = _drop_size_limits(items)
+    return prop
 
 
 def _inline_refs(prop: JsonObject, entity: EntitySchema) -> JsonObject:

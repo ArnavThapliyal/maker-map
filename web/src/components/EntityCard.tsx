@@ -1,5 +1,5 @@
 import type { Entity } from '../api/types'
-import { hasOpenFlags, label } from '../format'
+import { hasOpenFlags, label, safeHttpUrl } from '../format'
 import { useDrawer } from '../search'
 
 export function EntityCard({ entity }: { entity: Entity }) {
@@ -36,7 +36,7 @@ export function EntityCard({ entity }: { entity: Entity }) {
           <>
             <dt>Website</dt>
             <dd>
-              <a href={entity.website} target="_blank" rel="noreferrer">
+              <a href={safeHttpUrl(entity.website)} target="_blank" rel="noreferrer">
                 {entity.website}
               </a>
             </dd>

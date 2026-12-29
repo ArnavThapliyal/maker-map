@@ -18,8 +18,8 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 `docker-compose.yml` defines four services; `docker compose up --build` starts them all:
 
 ```
-web      React/Vite dev server       host :5173  → api at http://localhost:8000 (called from the browser)
-api      FastAPI                     host :8000  → ./var (maker-map.db) read-write, ./data read-only
+web      React/Vite dev server       127.0.0.1:5173 → api at http://localhost:8000 (called from the browser)
+api      FastAPI                     127.0.0.1:8000 → ./var (maker-map.db) read-write, ./data read-only
 worker   collector (Playwright img)  no ports    → api at http://api:8000, searxng, LLM; ./data read-only
 searxng  SearXNG (pinned tag)        internal :8080 only; worker/searxng/settings.yml read-only
 ```

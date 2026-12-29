@@ -2,7 +2,8 @@ services:
   api:
     build: ./api
     ports:
-      - "8000:8000"
+      # Loopback only: the API has no login, so other machines on the network must not reach it.
+      - "127.0.0.1:8000:8000"
     volumes:
       - ./var:/app/var
       - ./data:/app/data:ro
@@ -26,7 +27,7 @@ services:
   web:
     build: ./web
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     environment:
       # Read by the browser, so it is the host's address for the API, not the service name.
       VITE_API_URL: http://localhost:8000
@@ -52,7 +53,8 @@ services:
       api:
         condition: service_healthy
       searxng:
-        condition: service_started
+        condition: service_healthy
+    restart: unless-stopped
     # SIGTERM lets the current job finish; a slow site fetch plus an LLM call can take most of a minute.
     stop_grace_period: 60s
 
@@ -64,3 +66,10 @@ services:
     environment:
       # Overrides server.secret_key in settings.yml; set SEARXNG_SECRET in your shell or a .env file.
       SEARXNG_SECRET: ${SEARXNG_SECRET:-change-me-maker-map-placeholder}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s

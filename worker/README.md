@@ -38,7 +38,7 @@ The draft never includes `flags`, keeps the current `sources` and appends new on
 
 When there is no job (204), the loop waits 2 seconds, doubling up to 30. SIGTERM and SIGINT let the current job finish, then exit.
 
-Fetching uses a generic user agent, follows up to five redirects itself so each hop is checked against robots.txt and the instagram.com block, obeys robots.txt, waits one second between requests to the same host, times out after 15 seconds, and retries transport errors and 5xx twice with backoff. Pages that look rendered by JavaScript are re-fetched with Crawl4AI when the `browser` extra is installed (it is in the Docker image).
+Fetching uses a generic user agent, follows up to five redirects itself so each hop is checked against robots.txt, the instagram.com block and the address check, obeys robots.txt, waits one second between requests to the same host, times out after 15 seconds, and retries transport errors and 5xx twice with backoff. Pages that look rendered by JavaScript are re-fetched with Crawl4AI when the `browser` extra is installed (it is in the Docker image). Only http and https URLs whose host resolves to a public address are fetched, by httpx and by the browser alike, so a pasted or redirected URL cannot reach the API, SearXNG, LM Studio on the host or the local network. Responses that are not HTML or plain text, or are larger than 5 MB, are refused (`src/maker_map_worker/fetch.py`). An API error while claiming or reporting is logged and retried on the next poll instead of stopping the worker (`src/maker_map_worker/loop.py`).
 
 ## Configuration
 

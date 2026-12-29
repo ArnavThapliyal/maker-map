@@ -22,13 +22,13 @@ One schema covers both solo makers and websites/platforms. The source of truth i
 | `size_options[]` | string | no | e.g. `5ml`, `10ml`, `100ml` |
 | `price_tier` | `budget` \| `mid` \| `premium` | no | |
 | `bio` | string | no | Public bio text |
-| `website` | URI | no | |
-| `location` | `{city, lat, lng}` | no | City level only, never a street address |
+| `website` | http(s) URL | no | |
+| `location` | `{city, lat, lng}` | no | City level only, never a street address; `lat` and `lng` come together or not at all |
 | `sources[]` | `{url, retrieved_at, method}` | yes, min 1 | `method`: `quick_add`, `web_search`, `site_crawl`, `ig_export`, `manual_fix` |
 | `link_confidence` | number 0–1 | no | How sure the collector is that the handles and website belong together |
 | `flags[]` | `{id, type, note, created_at, status}` | no | `id` is assigned by the local database and ignored on import; `type`: `wrong_link`, `dead_url`, `wrong_scope`, `other`; `status`: `open`, `rechecking`, `resolved`, `dismissed` |
 
-`single_state` requires `origin_region`. The schema enforces this with an `if`/`then` rule.
+`single_state` requires `origin_region`. The schema enforces this with an `if`/`then` rule. Every URL (`website`, `handles[].url`, `sources[].url`) must start with `http://` or `https://`, because the dashboard renders them as links. Strings and lists have upper length limits, listed in the schema file.
 
 ## SQLite mapping
 

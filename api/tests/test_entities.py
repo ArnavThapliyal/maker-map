@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from conftest import canonical, load_example
+from conftest import canonical, load_example, new_maker
 
 
 @pytest.mark.parametrize(
@@ -181,6 +181,37 @@ def test_delete_removes_entity_and_all_child_rows(
         conn.close()
     assert counts == [0, 0, 0, 0]
     assert seeded.get(f"/entities/{entity_id}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"website": "javascript:alert(1)"},
+        {"website": "file:///etc/passwd"},
+        {
+            "sources": [
+                {
+                    "url": "data:text/html,x",
+                    "retrieved_at": "2026-12-25T00:00:00Z",
+                    "method": "quick_add",
+                }
+            ]
+        },
+        {"shipping_scope": "single_state", "origin_region": ""},
+        {"location": {"city": "Pune", "lat": 18.52}},
+        {"size_options": [""]},
+        {"name": "x" * 201},
+    ],
+)
+def test_unsafe_or_incomplete_values_are_rejected(
+    client: TestClient, change: dict
+) -> None:
+    record = {**new_maker(), **change}
+
+    response = client.post("/entities", json=record)
+
+    assert response.status_code == 422
+    assert client.get("/entities").json() == []
 
 
 def _message(response, path: str) -> str:

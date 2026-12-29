@@ -226,3 +226,37 @@ async def test_unsupported_job_kind_fails_permanently(
         "error": "bad input: unsupported job kind 'link_check'",
         "retryable": False,
     }
+
+
+async def test_api_server_errors_do_not_stop_the_loop(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    worker = make_worker(rig, settings)
+    claims = 0
+
+    def claim(request: httpx.Request) -> httpx.Response:
+        nonlocal claims
+        claims += 1
+        if claims == 3:
+            worker.stop()
+            return httpx.Response(204)
+        return httpx.Response(503)
+
+    web.post(f"{API}/jobs/claim").mock(side_effect=claim)
+
+    await asyncio.wait_for(worker.run_forever(), timeout=2)
+
+    assert claims == 3
+
+
+async def test_failed_result_report_is_logged_not_raised(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    complete = web.post(f"{API}/jobs/7/complete").respond(500)
+
+    async def done(job: Job) -> JobResult:
+        return {"evidence": [], "notes": []}
+
+    await make_worker(rig, settings, done).handle(Job(7, "quick_add", {}, 1))
+
+    assert complete.call_count == 1

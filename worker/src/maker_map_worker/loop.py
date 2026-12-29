@@ -40,8 +40,9 @@ class Worker:
         while not self.stopping.is_set():
             try:
                 handled = await self.run_once()
-            except httpx.TransportError as exc:
-                log.warning("API unreachable: %s", exc)
+            except (httpx.HTTPError, ValueError) as exc:
+                # A restarting or failing API must not stop the worker; back off and retry.
+                log.warning("API request failed: %s", exc)
                 handled = False
             if handled:
                 idle = self._idle_min
@@ -64,8 +65,13 @@ class Worker:
         done, _ = await asyncio.wait({work, beat}, return_when=asyncio.FIRST_COMPLETED)
         if beat in done:
             work.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
+            try:
                 await work
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                # The lease is already gone, so whatever the job raised has no one to report to.
+                log.exception("job %s failed after its lease was lost", job.id)
             log.warning("job %s lost: %s", job.id, beat.exception())
             return
         beat.cancel()
@@ -111,6 +117,9 @@ class Worker:
             )
         except JobLost as exc:
             log.warning("job %s lost before reporting: %s", job.id, exc)
+        except (httpx.HTTPError, ValueError) as exc:
+            # The lease runs out and the API requeues the job, so nothing is lost.
+            log.warning("job %s: could not report the result: %s", job.id, exc)
 
     async def _heartbeat(self, job_id: int) -> None:
         """Renew the lease until cancelled; returns (raising JobLost) only if the job was lost."""

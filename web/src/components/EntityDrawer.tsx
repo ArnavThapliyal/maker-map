@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { Entity } from '../api/types'
-import { formatDate, label } from '../format'
+import { formatDate, label, safeHttpUrl } from '../format'
 import { useDrawer } from '../search'
 import { DutyEstimator } from './DutyEstimator'
 import { FlagDialog } from './FlagDialog'
@@ -37,7 +37,7 @@ function Record({ entity }: { entity: Entity }) {
       {entity.website && (
         <p>
           Website:{' '}
-          <a href={entity.website} target="_blank" rel="noreferrer">
+          <a href={safeHttpUrl(entity.website)} target="_blank" rel="noreferrer">
             {entity.website}
           </a>
         </p>
@@ -49,7 +49,7 @@ function Record({ entity }: { entity: Entity }) {
             <li key={`${h.platform}:${h.username}`}>
               {h.platform}:{' '}
               {h.url ? (
-                <a href={h.url} target="_blank" rel="noreferrer">
+                <a href={safeHttpUrl(h.url)} target="_blank" rel="noreferrer">
                   @{h.username}
                 </a>
               ) : (
@@ -65,7 +65,7 @@ function Record({ entity }: { entity: Entity }) {
       <ul>
         {entity.sources.map((s) => (
           <li key={`${s.url}:${s.retrieved_at}`}>
-            <a href={s.url} target="_blank" rel="noreferrer">
+            <a href={safeHttpUrl(s.url)} target="_blank" rel="noreferrer">
               {s.url}
             </a>{' '}
             ({label(s.method)}, {formatDate(s.retrieved_at)})

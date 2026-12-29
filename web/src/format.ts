@@ -17,3 +17,14 @@ export function formatDate(iso: string): string {
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? iso : date.toISOString().slice(0, 10)
 }
+
+/** The URL when it is http(s), else undefined, so a stored javascript: or file: URL never becomes a link. */
+export function safeHttpUrl(raw: string | undefined): string | undefined {
+  if (!raw) return undefined
+  try {
+    const { protocol } = new URL(raw)
+    return protocol === 'http:' || protocol === 'https:' ? raw : undefined
+  } catch {
+    return undefined
+  }
+}
