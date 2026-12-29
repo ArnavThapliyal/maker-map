@@ -13,14 +13,15 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 from urllib.robotparser import RobotFileParser
 
+import httpcore
 import httpx
 
 from .config import USER_AGENT, Settings
 
 if TYPE_CHECKING:
     from crawl4ai import AsyncWebCrawler
+    from playwright.async_api import BrowserContext, Route
     from playwright.async_api import Page as BrowserPage
-    from playwright.async_api import Route
 
 log = logging.getLogger(__name__)
 
@@ -90,16 +91,13 @@ def _path_segments(url: str) -> tuple[str, ...]:
 
 
 def same_site(a: str, b: str) -> bool:
-    """Same host, and one path is a whole-segment prefix of the other.
+    """Same host (ignoring www.) and the same path (ignoring a trailing slash).
 
-    Mirrors the API's draft matching: ko-fi.com/maker_a and ko-fi.com/maker_b are two
-    sellers on one platform, while a seller's own domain still matches its sub-pages.
+    Mirrors the API's draft matching. A prefix is not enough: ko-fi.com/ would then
+    match every seller on ko-fi.com, and a URL alone cannot tell a platform's home page
+    from a seller's own domain.
     """
-    if host_of(a) != host_of(b):
-        return False
-    path_a, path_b = _path_segments(a), _path_segments(b)
-    shorter = min(len(path_a), len(path_b))
-    return path_a[:shorter] == path_b[:shorter]
+    return host_of(a) == host_of(b) and _path_segments(a) == _path_segments(b)
 
 
 def entry_url(url: str) -> str:
@@ -125,9 +123,48 @@ async def resolve_host(host: str) -> list[str]:
     return [str(info[4][0]) for info in infos]
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_LOCAL_NAT64 = ipaddress.ip_network("64:ff9b:1::/48")
+
+
+def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
+    """The IPv4 address a mapped, 6to4, Teredo or NAT64 address forwards to."""
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip.sixtofour is not None:
+        return ip.sixtofour
+    if ip.teredo is not None:
+        return ip.teredo[1]
+    if ip in _NAT64:
+        return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return None
+
+
 def _is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%", 1)[0])
-    return ip.is_global and not ip.is_multicast
+    if not ip.is_global or ip.is_multicast:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address):
+        # Python calls these global, yet they reach whatever IPv4 address they carry.
+        if ip in _LOCAL_NAT64:
+            return False
+        embedded = _embedded_ipv4(ip)
+        if embedded is not None:
+            return _is_public(str(embedded))
+    return True
+
+
+async def _public_addresses(host: str, url: str) -> list[str]:
+    try:
+        addresses = [str(ipaddress.ip_address(host.strip("[]")))]
+    except ValueError:
+        try:
+            addresses = await resolve_host(host)
+        except OSError as exc:
+            raise FetchError(url, f"DNS lookup failed: {exc}") from exc
+    if not addresses or not all(_is_public(address) for address in addresses):
+        raise BlockedAddress(url, "host resolves to a private or local address")
+    return addresses
 
 
 async def check_target(url: str) -> None:
@@ -135,6 +172,8 @@ async def check_target(url: str) -> None:
 
     Quick-Add input, redirects and links found on pages are all untrusted, and the worker
     runs next to the API, SearXNG and the host's LM Studio, so none of those may be read.
+    This check gives a clear error early; `public_only_transport` enforces it again on
+    the address the connection actually uses.
     """
     parts = urlsplit(url)
     if parts.scheme not in ("http", "https"):
@@ -144,15 +183,54 @@ async def check_target(url: str) -> None:
     host = parts.hostname
     if not host:
         raise BlockedAddress(url, "URL has no host")
-    try:
-        addresses = [str(ipaddress.ip_address(host))]
-    except ValueError:
-        try:
-            addresses = await resolve_host(host)
-        except OSError as exc:
-            raise FetchError(url, f"DNS lookup failed: {exc}") from exc
-    if not addresses or not all(_is_public(address) for address in addresses):
-        raise BlockedAddress(url, "host resolves to a private or local address")
+    await _public_addresses(host, url)
+
+
+class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
+    """Resolves and checks the host itself, then connects to that very address.
+
+    Letting the socket layer resolve again would let a domain answer with a public
+    address for the check and a private one for the connection (DNS rebinding).
+    """
+
+    def __init__(self) -> None:
+        self._inner = httpcore.AnyIOBackend()
+
+    async def connect_tcp(
+        self,
+        host: str,
+        port: int,
+        timeout: float | None = None,
+        local_address: str | None = None,
+        socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
+    ) -> httpcore.AsyncNetworkStream:
+        addresses = await _public_addresses(host, f"//{host}:{port}")
+        return await self._inner.connect_tcp(
+            addresses[0],
+            port,
+            timeout=timeout,
+            local_address=local_address,
+            socket_options=socket_options,
+        )
+
+    async def sleep(self, seconds: float) -> None:
+        await self._inner.sleep(seconds)
+
+
+def public_only_transport() -> httpx.AsyncHTTPTransport:
+    """An httpx transport that only ever opens connections to public addresses.
+
+    TLS still verifies the certificate against the URL's host name, as httpcore takes
+    the server name from the request, not from the address connected to.
+    """
+    transport = httpx.AsyncHTTPTransport()
+    # httpx has no public way to pass a network backend; replacing its pool is pinned by
+    # test_connection_goes_to_the_checked_address_so_dns_cannot_rebind.
+    transport._pool = httpcore.AsyncConnectionPool(
+        ssl_context=httpx.create_ssl_context(),
+        network_backend=_PublicOnlyBackend(),
+    )
+    return transport
 
 
 class Throttle:
@@ -186,7 +264,7 @@ class Fetcher:
         self._http = client
         self._robots: dict[str, tuple[RobotFileParser, float]] = {}
         self._throttle = Throttle(settings.per_host_interval)
-        self._browser = _Browser()
+        self._browser = _Browser(client)
 
     async def aclose(self) -> None:
         await self._browser.close()
@@ -280,57 +358,121 @@ class Fetcher:
 
     async def _get_capped(self, url: str) -> httpx.Response:
         """GET without following redirects, refusing non-page content and oversized bodies."""
-        async with self._http.stream("GET", url, follow_redirects=False) as streamed:
-            media_type = streamed.headers.get("content-type", "").split(";")[0].strip()
-            if (
-                streamed.status_code < 300
-                and media_type
-                and (media_type.lower() not in PAGE_CONTENT_TYPES)
-            ):
-                raise FetchError(url, f"not a web page ({media_type})", retryable=False)
-            declared = streamed.headers.get("content-length", "")
-            if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-                raise FetchError(url, "page is larger than 5 MB", retryable=False)
-            body = bytearray()
-            async for chunk in streamed.aiter_bytes():
-                body.extend(chunk)
-                if len(body) > MAX_BODY_BYTES:
-                    raise FetchError(url, "page is larger than 5 MB", retryable=False)
-        # aiter_bytes already undid any gzip/br, so the copy must not claim an encoding.
-        headers = [
-            (name, value)
-            for name, value in streamed.headers.multi_items()
-            if name.lower() not in ("content-encoding", "content-length")
-        ]
-        response = httpx.Response(
-            streamed.status_code,
-            headers=headers,
-            content=bytes(body),
-            request=streamed.request,
+        return await _send_capped(
+            self._http, self._http.build_request("GET", url), pages_only=True
         )
-        response.next_request = streamed.next_request
-        return response
 
 
-async def _route_public_only(route: "Route") -> None:
+async def _send_capped(
+    client: httpx.AsyncClient, request: httpx.Request, pages_only: bool
+) -> httpx.Response:
+    """Send without following redirects, refusing oversized bodies (and, with
+    `pages_only`, anything that is not a web page)."""
+    url = str(request.url)
+    streamed = await client.send(request, stream=True, follow_redirects=False)
     try:
-        await check_target(route.request.url)
-    except FetchError:
+        media_type = streamed.headers.get("content-type", "").split(";")[0].strip()
+        if (
+            pages_only
+            and streamed.status_code < 300
+            and media_type
+            and (media_type.lower() not in PAGE_CONTENT_TYPES)
+        ):
+            raise FetchError(url, f"not a web page ({media_type})", retryable=False)
+        declared = streamed.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+            raise FetchError(url, "page is larger than 5 MB", retryable=False)
+        body = bytearray()
+        async for chunk in streamed.aiter_bytes():
+            body.extend(chunk)
+            if len(body) > MAX_BODY_BYTES:
+                raise FetchError(url, "page is larger than 5 MB", retryable=False)
+    finally:
+        await streamed.aclose()
+    # aiter_bytes already undid any gzip/br, so the copy must not claim an encoding.
+    headers = [
+        (name, value)
+        for name, value in streamed.headers.multi_items()
+        if name.lower() not in ("content-encoding", "content-length")
+    ]
+    response = httpx.Response(
+        streamed.status_code,
+        headers=headers,
+        content=bytes(body),
+        request=streamed.request,
+    )
+    response.next_request = streamed.next_request
+    return response
+
+
+# Request headers Chromium sets that httpx must work out itself for each hop.
+_HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding"}
+
+
+async def serve_browser_request(client: httpx.AsyncClient, route: "Route") -> None:
+    """Answer one request of the headless browser through `client`, or abort it.
+
+    Chromium never opens a connection itself: page.route does not see redirect hops, so
+    a script or image could otherwise be redirected to a private address. Here every hop
+    goes through the same address check and size cap as a page fetch.
+    """
+    browser_request = route.request
+    request = client.build_request(
+        browser_request.method,
+        browser_request.url,
+        headers={
+            name: value
+            for name, value in browser_request.headers.items()
+            if name.lower() not in _HOP_HEADERS
+        },
+        content=browser_request.post_data_buffer,
+    )
+    try:
+        for _ in range(MAX_REDIRECTS + 1):
+            if is_blocked(str(request.url)):
+                raise BlockedHost(str(request.url))
+            await check_target(str(request.url))
+            response = await _send_capped(client, request, pages_only=False)
+            if not response.is_redirect or response.next_request is None:
+                break
+            request = response.next_request
+        else:
+            raise FetchError(browser_request.url, "too many redirects", retryable=False)
+    except (FetchError, httpx.HTTPError) as exc:
+        log.info("browser request refused: %s", exc)
         await route.abort()
         return
-    await route.continue_()
+    await route.fulfill(
+        status=response.status_code,
+        headers=dict(response.headers),
+        body=response.content,
+    )
 
 
-async def _guard_browser_page(page: "BrowserPage", **_: object) -> None:
-    # The rendered page's own scripts, redirects and subresources get the same address check.
-    await page.route("**/*", _route_public_only)
+# Service workers fetch outside page.route, so pages never get to register one.
+_NO_SERVICE_WORKERS = (
+    "Object.defineProperty(Navigator.prototype, 'serviceWorker', {get: () => undefined});"
+)
 
 
 class _Browser:
     """One headless Chromium, started on the first JS-shell page and kept for the run."""
 
-    def __init__(self) -> None:
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
         self._crawler: AsyncWebCrawler | None = None
+        self._guarded: set[int] = set()
+
+    async def _guard_context(self, page: "BrowserPage", **_: object) -> None:
+        # Routing the context, not the page, also covers popups and frames it opens.
+        context: BrowserContext = page.context
+        if id(context) in self._guarded:
+            return
+        self._guarded.add(id(context))
+        await context.add_init_script(_NO_SERVICE_WORKERS)
+        await context.route(
+            "**/*", lambda route: serve_browser_request(self._client, route)
+        )
 
     async def render(self, url: str) -> str | None:
         """The rendered HTML, or None when the browser extra is missing or rendering fails."""
@@ -349,7 +491,7 @@ class _Browser:
                 config=BrowserConfig(headless=True, user_agent=USER_AGENT)
             )
             crawler.crawler_strategy.set_hook(
-                "on_page_context_created", _guard_browser_page
+                "on_page_context_created", self._guard_context
             )
             await crawler.start()
             self._crawler = crawler

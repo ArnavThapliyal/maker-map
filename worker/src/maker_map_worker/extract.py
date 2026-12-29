@@ -201,7 +201,12 @@ def _structured(page: Page) -> list[JsonObject]:
 
 
 def social_platform(url: str) -> str | None:
-    return SOCIAL_HOSTS.get(host_of(url).removeprefix("m."))
+    """The platform of a social URL, subdomains (m., mobile.) included."""
+    host = host_of(url)
+    for social, platform in SOCIAL_HOSTS.items():
+        if host == social or host.endswith(f".{social}"):
+            return platform
+    return None
 
 
 def social_profile(url: str) -> tuple[str, str] | None:

@@ -484,6 +484,19 @@ def test_localised_label_next_to_the_link_is_not_taken_as_the_owner() -> None:
     assert parsed.handles == ["example.studio"]
 
 
+def test_owner_is_found_when_a_single_card_is_wrapped_in_extra_containers() -> None:
+    content = """<html><body><main><div class="_2ph_ _a6-p">
+<div class="pam uiBoxWhite"><h2>example.studio</h2><div class="_2let"><div>
+<div>Gespeichert</div>
+<div><a href="https://www.instagram.com/p/C1/">https://www.instagram.com/p/C1/</a></div>
+</div></div></div>
+</div></main></body></html>"""
+
+    parsed = parse_ig_export(content, "saved_posts.html")
+
+    assert parsed.handles == ["example.studio"]
+
+
 def test_json_entry_with_a_caption_title_falls_back_to_its_profile_link() -> None:
     content = json.dumps(
         {

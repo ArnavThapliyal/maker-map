@@ -172,13 +172,36 @@ def _preceding_texts(node: _Element, stop_at: _Element) -> tuple[list[str], bool
     return texts, False
 
 
+def _unwrap(block: _Element, anchor: _Element) -> _Element:
+    """Step into wrappers that hold only the card, so the card's header is a child.
+
+    A one-post export wraps the card in a container whose only child is the card. The
+    unwrapping stops above the element that holds the label and the link's wrapper
+    side by side, so the label ("Gespeichert") never becomes the header.
+    """
+    link_wrapper = anchor.parent
+    label_level = link_wrapper.parent if link_wrapper is not None else None
+    while True:
+        elements = [child for child in block.children if isinstance(child, _Element)]
+        has_text = any(
+            isinstance(child, str) and child.strip() for child in block.children
+        )
+        if (
+            has_text
+            or len(elements) != 1
+            or elements[0] in (anchor, link_wrapper, label_level)
+        ):
+            return block
+        block = elements[0]
+
+
 def _owner_before_anchor(anchor: _Element) -> str | None:
     """The username in the card header, before the part that holds the link.
 
     Only text from earlier siblings counts: the label next to the link ("Saved on",
     or one word in other languages, such as "Gespeichert") is not an owner.
     """
-    block = _entry_block(anchor)
+    block = _unwrap(_entry_block(anchor), anchor)
     header: list[str] = []
     for child in block.children:
         if child is anchor:

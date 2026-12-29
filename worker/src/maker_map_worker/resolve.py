@@ -364,6 +364,16 @@ def _bio_belongs_to(bio: PageData, handle: Handle) -> bool:
 
 
 MIN_HANDLE_CHARS = 3
+# Second-level labels under a country code ("myshop.co.uk"), cut along with the TLD.
+_SECOND_LEVEL = {"co", "com", "org", "net", "ac", "gov", "edu", "ltd", "plc"}
+
+
+def _site_name(url: str) -> str:
+    """The host without www., its TLD and any second-level label: "myshop.co.uk" -> "myshop"."""
+    labels = host_of(url).split(".")[:-1]
+    if len(labels) > 1 and labels[-1] in _SECOND_LEVEL:
+        labels = labels[:-1]
+    return ".".join(labels)
 
 
 def _sites_from_search(results: list[SearchResult], handle: Handle) -> list[str]:
@@ -376,7 +386,7 @@ def _sites_from_search(results: list[SearchResult], handle: Handle) -> list[str]
     for result in results:
         if is_social_or_bio(result.url):
             continue
-        name = host_of(result.url).rsplit(".", 1)[0]
+        name = _site_name(result.url)
         if result.mentions(handle[1]) or squashed in re.sub(r"[._-]", "", name):
             sites.append(result.url)
     return sites
