@@ -158,6 +158,13 @@ def search_entities(
         where.append("entities_fts MATCH ?")
         params.append(match)
         order.insert(0, "bm25(entities_fts)")
+    # Open or rechecking flags mean the record may be wrong, so it goes after every
+    # record without one, whatever its match quality.
+    order.insert(
+        0,
+        "EXISTS (SELECT 1 FROM flags f WHERE f.entity_id = e.id"
+        " AND f.status IN ('open', 'rechecking'))",
+    )
 
     for column in ("entity_type", "origin_country", "price_tier"):
         value = getattr(filters, column)

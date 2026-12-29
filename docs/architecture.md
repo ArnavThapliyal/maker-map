@@ -6,9 +6,9 @@ maker-map runs entirely on your machine. The only outside calls are to the websi
 
 | Component | Tech | Responsibility |
 |---|---|---|
-| `web` | React + Vite, React Router (library mode), TanStack Query, MapLibre GL JS | Dashboard, Websites view, Map view, Quick-Add inbox, flag dialogs, settings |
+| `web` | React + Vite, React Router (library mode), TanStack Query, MapLibre GL JS | Dashboard, Websites view, Map view, Quick-Add inbox, flag dialogs |
 | `api` | Python FastAPI (uv) | Search and ranking, NL query parsing via the LLM, entity CRUD, flags, the job queue and draft review; the only process that opens the database |
-| `worker` | Python, Crawl4AI / Playwright, trafilatura, extruct | Claims collector and re-verification jobs from the API and submits draft records |
+| `worker` | Python, httpx, trafilatura, extruct; Crawl4AI / Playwright for pages that need JavaScript | Claims collector and re-verification jobs from the API and submits draft records |
 | `searxng` | SearXNG | Self-hosted metasearch for the collector, so no search API key is needed |
 | Database | SQLite (WAL mode), one file in `var/` | Entities, FTS5 index, flags, jobs, drafts, recently viewed |
 | LLM | Any OpenAI-compatible endpoint (outside Compose) | Query parsing and field extraction |
@@ -24,6 +24,7 @@ worker   collector (Playwright img)  no ports    → api at http://api:8000, sea
 searxng  SearXNG (pinned tag)        internal :8080 only; worker/searxng/settings.yml read-only
 ```
 
+- `api` runs as a non-root user with UID 1000, so on Linux the database files it creates in `var/` belong to the first host user; with another UID, add `user: "<uid>:<gid>"` to the `api` service.
 - `api` has a health check on `GET /health` (a Python one-liner, as the slim image has no curl); `web` and `worker` start once it is healthy.
 - `api` and `worker` both get `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` from the shell or a `.env` file: the API for natural-language search, the worker for extraction. `LLM_TIMEOUT` (default 20 seconds) reaches only the API, because an extraction call takes longer; the worker uses its own 120-second default. Both map `host.docker.internal` to the host gateway so LM Studio on the host is reachable on Linux too. The worker has 60 seconds to finish its current job on `docker compose stop`.
 - `searxng` takes its secret key from `SEARXNG_SECRET`, which overrides `server.secret_key` in the mounted settings file.

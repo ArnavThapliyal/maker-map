@@ -16,14 +16,14 @@ Build the index without manual data entry. You paste a handle or URL, and the wo
 
 Quick-Add inbox:
 - Accepts one item per line: a bare handle, `@handle`, an Instagram or other social URL, or a website/domain.
-- Each item becomes a `quick_add` job. The inbox shows its status (queued, running, done, failed) and links to the resulting record.
+- Each item becomes a `quick_add` job. The inbox shows its status (queued, running, done, failed) and the job's notes.
 - The worker's result becomes a pending draft. The inbox shows it next to the current record, if one matches (same id, handle or website host), and you approve or reject it. Approving a matched draft replaces that record instead of creating a duplicate. See [Drafts](../architecture.md#drafts).
 
 Collector pipeline (worker):
 1. **Normalise input**: work out the platform and username, or the domain.
 2. **Search**: query SearXNG for the handle or domain (for example `"veter.atelier"`, `"veter.atelier" instagram`, `site:<domain>`).
 3. **Resolve links**: fetch candidate pages: the seller's website, link-in-bio pages (Linktree and similar), and shop pages on other platforms. Collect the social links and the website link found on each.
-4. **Fetch site content**: home, about, shipping/FAQ and contact pages using Crawl4AI (Playwright for pages that need JavaScript). Extract the main text with trafilatura, and schema.org JSON-LD (Organization, Offer, shipping details) with extruct.
+4. **Fetch site content**: home, about, shipping/FAQ and contact pages with httpx, rendering through Crawl4AI (Playwright) only the pages that need JavaScript. Extract the main text with trafilatura, and schema.org JSON-LD (Organization, Offer, shipping details) with extruct.
 5. **LLM extraction**: send the fetched text to the LLM with a JSON-schema response format that matches the entity schema. The prompt tells it to leave a field empty when the text does not support it.
 6. **Cross-link and score**: set `link_confidence`: high when the handle's link-in-bio points to the site *and* the site links back to the handle, medium for a one-way link, low when the match comes only from search results.
 7. **Geocode**: send the city and country to Nominatim (at most 1 request/second, cached), storing only city-level coordinates.
@@ -39,7 +39,7 @@ The API's Quick-Add guess (`handle`, `social_url` or `website`, from `api/src/ma
 - `handle`: search for the handle on the open web. If the raw text has the form `name.word` and that domain answers DNS and HTTP 200, treat it as a website instead.
 - `website`: fetch the site, follow its link-in-bio and social links, and record which handles it links to.
 - `social_url`: the platform and username come from the URL; confirm them with a search hit or a link from the seller's site.
-- `unresolved`: nothing on the open web confirms the input. The job completes with notes and no draft, or with a low-confidence draft that keeps only the handle.
+- `unresolved`: nothing on the open web confirms the input. The job completes with notes and no draft: a draft needs a seller website to fill the schema's required fields.
 
 Every page that resolves something adds an `evidence` entry `{url, method, retrieved_at}`; the draft's `sources[]` come from these. `link_confidence` follows step 6: 0.9 for a two-way link, 0.6 for a one-way link, 0.3 when the match comes only from search results.
 
@@ -50,7 +50,7 @@ Instagram blocks most logged-out access, and its terms forbid automated collecti
 - resolves handles through the open web: search engine results, link-in-bio pages, and the seller's own site linking to the handle;
 - imports your own Instagram "Saved" list from Meta's *Download your information* export (JSON or HTML). The owner of each saved post, and each saved profile link, becomes a Quick-Add item; post and reel links themselves are never queued. Upload the file on the Quick-Add page; the worker's `ig_export_import` job reports how many handles it queued and what it skipped (see [worker/README.md](../../worker/README.md#what-a-job-does)).
 
-When nothing links to a handle on the open web, the record keeps the handle with low `link_confidence`, and the inbox says what could not be resolved.
+When nothing links to a handle on the open web, no draft is made, and the inbox says what could not be resolved.
 
 ## Data used / produced
 

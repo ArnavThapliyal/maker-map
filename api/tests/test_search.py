@@ -67,7 +67,8 @@ def test_single_state_shop_keeps_its_region_and_counts_as_domestic(
     seeded.post("/entities", json=record)
 
     assert seeded.get(f"/entities/{record['id']}").json()["origin_region"] == "Kerala"
-    assert _ids(seeded, shipping_scope="domestic") == [DECANTS, record["id"]]
+    # DECANTS carries an open flag in its example, so it ranks after the new store.
+    assert _ids(seeded, shipping_scope="domestic") == [record["id"], DECANTS]
     assert _ids(seeded, shipping_scope="single_state") == [record["id"]]
 
 
@@ -85,6 +86,19 @@ def test_query_without_words_returns_everything_by_confidence(
     seeded: TestClient, params: dict
 ) -> None:
     assert _ids(seeded, **params) == [GLOBAL, MAKER, DECANTS]
+
+
+def test_open_flag_ranks_a_record_below_unflagged_ones_until_it_is_closed(
+    seeded: TestClient,
+) -> None:
+    created = seeded.post(f"/entities/{GLOBAL}/flags", json={"type": "other"})
+    flag_id = created.json()["flag"]["id"]
+
+    flagged_order = _ids(seeded)
+    seeded.patch(f"/flags/{flag_id}", json={"status": "dismissed"})
+
+    assert flagged_order == [MAKER, GLOBAL, DECANTS]
+    assert _ids(seeded) == [GLOBAL, MAKER, DECANTS]
 
 
 def test_limit_and_offset_page_results(seeded: TestClient) -> None:

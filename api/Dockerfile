@@ -12,6 +12,11 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
+# Not root, so the SQLite files it creates in the bind-mounted var/ stay writable by
+# a host user with the same UID (1000 is the usual first user on Linux).
+RUN useradd --create-home --uid 1000 app && mkdir -p /app/var && chown app /app/var
+USER app
+
 # docker-compose.yml mounts the repo's var/ and data/ folders at these paths.
 ENV MAKER_MAP_DB=/app/var/maker-map.db \
     MAKER_MAP_SCHEMA=/app/data/schema/entity.schema.json \

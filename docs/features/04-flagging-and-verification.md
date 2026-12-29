@@ -14,7 +14,7 @@ Fix bad records from inside the dashboard, without editing the database by hand.
 
 ## Behaviour
 
-- Each card and record page has a flag button. A dialog asks for a type (`wrong_link`, `dead_url`, `wrong_scope`, `other`) and an optional note.
+- The record drawer has a flag button. A dialog asks for a type (`wrong_link`, `dead_url`, `wrong_scope`, `other`) and an optional note.
 - A flag adds an entry to the entity's `flags[]` with status `open` and queues a `reverify` job. When a worker claims the job, the flag moves to `rechecking`.
 - Re-verification runs only the collector steps relevant to the flag type:
   - `wrong_link`: re-resolve the links (steps 2–3, 6 in feature 03) and drop any handle that isn't confirmed.
@@ -25,8 +25,8 @@ Fix bad records from inside the dashboard, without editing the database by hand.
   - approve: the record is replaced, its flags are kept, and the flag becomes `resolved`;
   - reject: the record is unchanged and the flag returns to `open`;
   - if the job finds nothing new, or fails for good, the flag returns to `open` as well.
-- You can still dismiss a flag directly (`PATCH /flags/{id}`). Manual corrections are saved with `sources[].method = manual_fix`.
-- Records with open flags show a "flagged" badge and rank lower in search.
+- You can still resolve or dismiss a flag directly (`PATCH /flags/{id}`); that also cancels its queued re-verify job. A record changed by hand through `PUT /entities/{id}` should list `sources[].method = manual_fix`; the dashboard has no edit form.
+- Records with open or rechecking flags show a "flagged" badge and rank after every record without one, in keyword and natural-language search (`search_entities` in `api/src/maker_map_api/repository.py`).
 - A periodic `link_check` job sends HEAD/GET requests to websites and handle URLs and opens `dead_url` flags automatically.
 
 ## Data used
