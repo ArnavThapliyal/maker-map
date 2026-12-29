@@ -261,7 +261,14 @@ _PRODUCT_COMPOUNDS = (
     "spanish moss",
     "indian ink",
 )
-_LOCATION_PREPOSITION = re.compile(r"(?:\bin|\bfrom|\bmade in|\bbased in)\s+$", re.I)
+_LOCATION_PREPOSITION = re.compile(
+    r"(?:\bin|\bfrom|\bmade in|\bbased in)\s+(?:the\s+)?$", re.I
+)
+# "us" is also a pronoun, so the US counts only as "US" or after a location word.
+_LOCATED_US = re.compile(
+    r"(?<!\w)(?:in|from|made in|based in)\s+(?:the\s+)?(?:us|usa)(?!\w)", re.I
+)
+_BARE_US = re.compile(r"(?<!\w)(?:US|USA)(?!\w)")
 
 
 def _take_first(
@@ -389,20 +396,18 @@ def parse_with_rules(
     price_tier: str | None = None
 
     text, shipping_scope = _take_first(text, _SCOPE_PHRASES)
-    text, origin_country = _take_first(
-        text, _COUNTRY_PHRASES, prefer_after=_LOCATION_PREPOSITION
-    )
-
-    # Match uppercase "US" or "in/from us" without swallowing the pronoun "us".
-    if origin_country is None:
-        if re.search(r"(?<!\w)US(?!\w)", text):
+    located_us = _LOCATED_US.search(text)
+    if located_us:
+        # A stated location beats a demonym ("french perfume in the US").
+        origin_country = "US"
+        text = text[: located_us.start()] + " " + text[located_us.end() :]
+    else:
+        text, origin_country = _take_first(
+            text, _COUNTRY_PHRASES, prefer_after=_LOCATION_PREPOSITION
+        )
+        if origin_country is None and _BARE_US.search(text):
             origin_country = "US"
-            text = re.sub(r"(?<!\w)US(?!\w)", " ", text)
-        else:
-            us_prep = re.search(r"(?<!\w)(?:in|from)\s+us(?!\w)", text, re.IGNORECASE)
-            if us_prep:
-                origin_country = "US"
-                text = text[: us_prep.start()] + " " + text[us_prep.end() :]
+            text = _BARE_US.sub(" ", text)
 
     text, price_tier = _take_first(text, _PRICE_PHRASES)
 
@@ -675,25 +680,34 @@ def search_with_retries(
         "format": explicit.get("format") or parsed["format"],
     }
     note = initial_note
-    results = repository.search_entities(
-        conn, to_entity_filters(applied, limit=limit, offset=offset)
-    )
-    if results:
-        return results, applied, note
-    if offset > 0 and repository.search_entities(
-        conn, to_entity_filters(applied, limit=1, offset=0)
-    ):
-        # Past the last exact match: an empty page, not a reason to relax the query.
+
+    def page(filters: AppliedFilters) -> list[repository.EntityRecord] | None:
+        """The requested page for these filters, or None when they match nothing at all.
+
+        A later page past the last match is an empty page, not a reason to relax the
+        query further; otherwise page 2 of one search would be page 1 of another.
+        """
+        found = repository.search_entities(
+            conn, to_entity_filters(filters, limit=limit, offset=offset)
+        )
+        if found:
+            return found
+        if offset > 0 and repository.search_entities(
+            conn, to_entity_filters(filters, limit=1, offset=0)
+        ):
+            return []
+        return None
+
+    results = page(applied)
+    if results is not None:
         return results, applied, note
 
     # Retry 1: keep parsed + explicit filters, dropping q words that match nothing on their own.
     pruned_q, dropped = _prune_q_words(conn, applied)
     if dropped and pruned_q != applied["q"]:
         pruned_applied: AppliedFilters = {**applied, "q": pruned_q}
-        pruned_results = repository.search_entities(
-            conn, to_entity_filters(pruned_applied, limit=limit, offset=offset)
-        )
-        if pruned_results:
+        pruned_results = page(pruned_applied)
+        if pruned_results is not None:
             note = _append_note(note, f"Dropped unmatched words: {', '.join(dropped)}")
             return pruned_results, pruned_applied, note
 
@@ -714,20 +728,16 @@ def search_with_retries(
             "price_tier": None if key == "price_tier" else applied["price_tier"],
             "format": None if key == "format" else applied["format"],
         }
-        relaxed_results = repository.search_entities(
-            conn, to_entity_filters(relaxed, limit=limit, offset=offset)
-        )
-        if relaxed_results:
+        relaxed_results = page(relaxed)
+        if relaxed_results is not None:
             note = _append_note(note, f"No exact matches; relaxed {key} filter")
             return relaxed_results, relaxed, note
 
         rel_pruned_q, rel_dropped = _prune_q_words(conn, relaxed)
         if rel_dropped and rel_pruned_q != relaxed["q"]:
             rel_pruned_applied: AppliedFilters = {**relaxed, "q": rel_pruned_q}
-            rel_pruned_results = repository.search_entities(
-                conn, to_entity_filters(rel_pruned_applied, limit=limit, offset=offset)
-            )
-            if rel_pruned_results:
+            rel_pruned_results = page(rel_pruned_applied)
+            if rel_pruned_results is not None:
                 note = _append_note(note, f"No exact matches; relaxed {key} filter")
                 note = _append_note(
                     note, f"Dropped unmatched words: {', '.join(rel_dropped)}"
@@ -742,7 +752,7 @@ def search_with_retries(
     if not has_parser_only_filters or (
         applied["q"] is None and not has_explicit_filters
     ):
-        return results, applied, note
+        return [], applied, note
 
     fallback: AppliedFilters = {
         "q": applied["q"],
@@ -756,22 +766,18 @@ def search_with_retries(
     note = _append_note(
         note, "No exact matches for parsed filters; retried with keywords only"
     )
-    fallback_results = repository.search_entities(
-        conn, to_entity_filters(fallback, limit=limit, offset=offset)
-    )
-    if fallback_results:
+    fallback_results = page(fallback)
+    if fallback_results is not None:
         return fallback_results, fallback, note
 
     fb_pruned_q, fb_dropped = _prune_q_words(conn, fallback)
     if fb_dropped and fb_pruned_q != fallback["q"]:
         fb_pruned_applied: AppliedFilters = {**fallback, "q": fb_pruned_q}
-        fb_pruned_results = repository.search_entities(
-            conn, to_entity_filters(fb_pruned_applied, limit=limit, offset=offset)
-        )
-        if fb_pruned_results:
+        fb_pruned_results = page(fb_pruned_applied)
+        if fb_pruned_results is not None:
             note = _append_note(
                 note, f"Dropped unmatched words: {', '.join(fb_dropped)}"
             )
             return fb_pruned_results, fb_pruned_applied, note
 
-    return fallback_results, fallback, note
+    return [], fallback, note

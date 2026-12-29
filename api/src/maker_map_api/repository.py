@@ -424,6 +424,13 @@ def set_flag_status(
                 "AND json_extract(payload, '$.flag_id') = ?",
                 (utc_now(), flag_id),
             )
+            # A re-check that already finished would otherwise sit in the queue for a
+            # flag nobody is waiting on.
+            conn.execute(
+                "UPDATE drafts SET status = 'rejected', review_note = 'flag closed by the user', "
+                "updated_at = ? WHERE flag_id = ? AND status = 'pending'",
+                (utc_now(), flag_id),
+            )
     return _get_flag(conn, flag_id)
 
 
@@ -610,7 +617,7 @@ def complete_job(
             has_draft=draft is not None,
         )
         flag_id = _flag_id_of(job["payload"])
-        if draft is not None:
+        if draft is not None and not _flag_closed(conn, flag_id):
             draft_id = _row_id(
                 conn.execute(
                     "INSERT INTO drafts (job_id, target_entity_id, flag_id, record, link_confidence, "
@@ -641,7 +648,11 @@ def fail_job(
     current = now()
     with write_tx(conn):
         job = _require_owned(conn, job_id, worker_id)
-        requeue = retryable and job["attempts"] < MAX_ATTEMPTS
+        requeue = (
+            retryable
+            and job["attempts"] < MAX_ATTEMPTS
+            and not _flag_closed(conn, _flag_id_of(job["payload"]))
+        )
         status: JobStatus = "queued" if requeue else "failed"
         _release_job(conn, job_id, job["payload"], status, current, error=error)
     return _get_job(conn, job_id)
@@ -708,6 +719,14 @@ def _flag_id_of(payload: JsonValue) -> int | None:
     return None
 
 
+def _flag_closed(conn: sqlite3.Connection, flag_id: int | None) -> bool:
+    """True when the user resolved or dismissed the flag a re-check job answers."""
+    if flag_id is None:
+        return False
+    row = conn.execute("SELECT status FROM flags WHERE id = ?", (flag_id,)).fetchone()
+    return row is not None and row["status"] in ("resolved", "dismissed")
+
+
 def _set_linked_flag(
     conn: sqlite3.Connection, flag_id: int | None, status: FlagStatus
 ) -> None:
@@ -757,16 +776,12 @@ def _path_segments(url: str) -> tuple[str, ...]:
 
 
 def same_site(a: str, b: str) -> bool:
-    """Same host, and one path is a whole-segment prefix of the other.
+    """Same host (ignoring www.) and the same path (ignoring a trailing slash).
 
     Hosts alone are not enough: ko-fi.com/maker_a and ko-fi.com/maker_b are two sellers
-    on one platform. A seller's own domain still matches its sub-pages.
+    on one platform. A prefix is not enough either: ko-fi.com/ would match them all.
     """
-    if _host(a) != _host(b):
-        return False
-    path_a, path_b = _path_segments(a), _path_segments(b)
-    shorter = min(len(path_a), len(path_b))
-    return path_a[:shorter] == path_b[:shorter]
+    return _host(a) == _host(b) and _path_segments(a) == _path_segments(b)
 
 
 def list_drafts(conn: sqlite3.Connection, status: DraftStatus | None) -> list[DraftRow]:

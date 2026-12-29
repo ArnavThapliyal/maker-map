@@ -113,6 +113,57 @@ def test_recheck_finishing_after_dismissal_leaves_flag_dismissed(
     assert _flag_status(seeded, flag_id) == "dismissed"
 
 
+def _running_recheck_then_dismissed(client: TestClient) -> int:
+    flag_id = client.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"}).json()[
+        "flag"
+    ]["id"]
+    job_id = client.post("/jobs/claim", json={"worker_id": "w"}).json()["id"]
+    client.patch(f"/flags/{flag_id}", json={"status": "dismissed"})
+    return job_id
+
+
+def test_recheck_finishing_after_dismissal_files_no_draft(seeded: TestClient) -> None:
+    job_id = _running_recheck_then_dismissed(seeded)
+    record = seeded.get(f"/entities/{MAKER}").json()
+
+    response = seeded.post(
+        f"/jobs/{job_id}/complete",
+        json={"worker_id": "w", "result": {"draft": record}},
+    )
+
+    assert response.status_code == 200
+    assert seeded.get("/drafts").json() == []
+
+
+def test_recheck_failing_after_dismissal_is_not_retried(seeded: TestClient) -> None:
+    job_id = _running_recheck_then_dismissed(seeded)
+
+    seeded.post(
+        f"/jobs/{job_id}/fail",
+        json={"worker_id": "w", "error": "timeout", "retryable": True},
+    )
+
+    assert [j["status"] for j in seeded.get("/jobs").json()] == ["failed"]
+
+
+def test_dismissing_a_flag_rejects_its_pending_recheck_draft(
+    seeded: TestClient,
+) -> None:
+    flag_id = seeded.post(f"/entities/{MAKER}/flags", json={"type": "dead_url"}).json()[
+        "flag"
+    ]["id"]
+    job_id = seeded.post("/jobs/claim", json={"worker_id": "w"}).json()["id"]
+    record = seeded.get(f"/entities/{MAKER}").json()
+    seeded.post(
+        f"/jobs/{job_id}/complete",
+        json={"worker_id": "w", "result": {"draft": record}},
+    )
+
+    seeded.patch(f"/flags/{flag_id}", json={"status": "dismissed"})
+
+    assert [d["status"] for d in seeded.get("/drafts").json()] == ["rejected"]
+
+
 def _flag_status(client: TestClient, flag_id: int) -> str:
     return next(f["status"] for f in client.get("/flags").json() if f["id"] == flag_id)
 
@@ -193,6 +244,10 @@ def test_list_flags_includes_entity_name(seeded: TestClient) -> None:
             },
         ),
         (
+            "https://mobile.twitter.com/oakworkshop",
+            {"input_kind": "social_url", "platform": "x", "username": "oakworkshop"},
+        ),
+        (
             "https://www.instagram.com/_u/oak.workshop",
             {
                 "input_kind": "social_url",
@@ -222,6 +277,9 @@ def test_normalise(item: str, expected: dict) -> None:
         "https://www.etsy.com/",
         "etsy.com",
         "https://www.instagram.com/not a name/",
+        # Subdomains of a social site are still that site.
+        "m.instagram.com",
+        "https://mobile.twitter.com/",
     ],
 )
 def test_normalise_rejects_unusable_items(item: str) -> None:

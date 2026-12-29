@@ -1,16 +1,53 @@
-from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from . import config, db, duty
 from .routes import drafts, duty as duty_routes, entities, flags, queue, recent, search
 from .validation import load_validator
+
+
+_TOO_LARGE = [{"path": "$", "message": "upload is too large"}]
+
+
+class UploadLimit:
+    """Refuses an Instagram export over the size limit before FastAPI buffers it.
+
+    The declared Content-Length is checked first; a chunked body has none, so the bytes
+    are also counted as they arrive and reading stops at the limit.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] != "/imports/instagram-saved":
+            await self.app(scope, receive, send)
+            return
+        limit = queue.MAX_IG_REQUEST_BYTES
+        length = dict(scope["headers"]).get(b"content-length", b"")
+        if length.isdigit() and int(length) > limit:
+            await JSONResponse({"detail": _TOO_LARGE}, status_code=413)(
+                scope, receive, send
+            )
+            return
+        received = 0
+
+        async def counted() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI passes an HTTPException from the body read through as is.
+                    raise HTTPException(status_code=413, detail=_TOO_LARGE)
+            return message
+
+        await self.app(scope, counted, send)
 
 
 def create_app(
@@ -35,19 +72,7 @@ def create_app(
         allow_headers=["Content-Type"],
     )
 
-    @app.middleware("http")
-    async def refuse_oversized_upload(
-        request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        # Checked on the header so a huge body is refused before FastAPI reads it.
-        if request.url.path == "/imports/instagram-saved":
-            length = request.headers.get("content-length", "")
-            if length.isdigit() and int(length) > queue.MAX_IG_REQUEST_BYTES:
-                return JSONResponse(
-                    {"detail": [{"path": "$", "message": "upload is too large"}]},
-                    status_code=413,
-                )
-        return await call_next(request)
+    app.add_middleware(UploadLimit)
 
     @app.get("/health")
     def health() -> dict[str, str]:

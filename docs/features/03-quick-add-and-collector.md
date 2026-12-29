@@ -17,7 +17,7 @@ Build the index without manual data entry. You paste a handle or URL, and the wo
 Quick-Add inbox:
 - Accepts one item per line: a bare handle, `@handle`, an Instagram or other social URL, or a website/domain.
 - Each item becomes a `quick_add` job. The inbox shows its status (queued, running, done, failed) and the job's notes.
-- The worker's result becomes a pending draft. The inbox shows it next to the current record, if one matches (same id, handle or website host), and you approve or reject it. Approving a matched draft replaces that record instead of creating a duplicate. See [Drafts](../architecture.md#drafts).
+- The worker's result becomes a pending draft. The inbox shows it next to the current record, if one matches (same id, handle, or website host and path), and you approve or reject it. Approving a matched draft replaces that record instead of creating a duplicate. See [Drafts](../architecture.md#drafts).
 
 Collector pipeline (worker):
 1. **Normalise input**: work out the platform and username, or the domain.

@@ -61,7 +61,7 @@ def normalise(item: str) -> dict[str, JsonValue]:
 
     if DOMAIN.match(text) and len(text.rsplit(".", 1)[1]) <= MAX_TLD_LENGTH:
         domain = text.lower()
-        if domain.removeprefix("www.") in SOCIAL_HOSTS:
+        if _platform(domain) is not None:
             raise QuickAddError(_NO_SELLER.format(raw=text))
         return _website(domain, f"https://{domain}", text)
 
@@ -71,6 +71,14 @@ def normalise(item: str) -> dict[str, JsonValue]:
 _NO_SELLER = (
     "{raw!r} links to a post or page, not a seller; paste their profile link or @handle"
 )
+
+
+def _platform(host: str) -> str | None:
+    """The social platform a host belongs to, subdomains (m., mobile.) included."""
+    for social, platform in SOCIAL_HOSTS.items():
+        if host == social or host.endswith(f".{social}"):
+            return platform
+    return None
 
 
 def _handle(username: str, raw: str) -> dict[str, JsonValue]:
@@ -89,11 +97,11 @@ def _from_url(url: str, raw: str) -> dict[str, JsonValue]:
     except ValueError:
         # urlsplit rejects an unbalanced "[" as a malformed IPv6 host.
         raise QuickAddError(f"{raw!r} is not a valid URL") from None
-    host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    host = (parts.hostname or "").lower().removeprefix("www.")
     if parts.scheme not in ("http", "https") or not DOMAIN.match(host):
         raise QuickAddError(f"{raw!r} is not a valid URL")
 
-    platform = SOCIAL_HOSTS.get(host)
+    platform = _platform(host)
     if platform is None:
         return _website(host, url, raw)
     # A social site is never the seller's website: without a profile in the path
