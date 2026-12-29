@@ -1,7 +1,8 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DutyEstimateResponse, DutyMeta } from '../api/types'
+import { useDrawer } from '../search'
 import { calls, entity, mockFetch, renderPage } from '../test/utils'
 import { EntityDrawer } from './EntityDrawer'
 
@@ -262,6 +263,30 @@ describe('EntityDrawer', () => {
     }
   })
 
+  it('sends the chosen HS chapter when the pre-filled one is changed', async () => {
+    const fetchMock = mockFetch({
+      'GET /entities/swedish-wood': {
+        body: entity({ id: 'swedish-wood', name: 'Nordic Woodcraft', categories: ['furniture'] }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+      'POST /duty/estimate': { body: ESTIMATE },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=swedish-wood')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+    await user.selectOptions(await screen.findByLabelText('Category / HS chapter'), '33')
+    await user.type(screen.getByLabelText('Item value'), '100')
+    await user.click(screen.getByRole('button', { name: 'Estimate duty' }))
+
+    await waitFor(() => {
+      const estimate = calls(fetchMock).find((c) => c.url.pathname === '/duty/estimate')
+      expect(estimate?.body).toMatchObject({ hs_chapter: '33' })
+      expect(estimate?.body).not.toHaveProperty('category')
+    })
+  })
+
   it('asks for an HS chapter instead of sending an unmapped category', async () => {
     const fetchMock = mockFetch({
       'GET /entities/metal': {
@@ -281,7 +306,7 @@ describe('EntityDrawer', () => {
     expect(calls(fetchMock).some((c) => c.url.pathname === '/duty/estimate')).toBe(false)
   })
 
-  it('closes only the flag dialog on Escape and never reopens it on the next record', async () => {
+  it('closes only the flag dialog on Escape, then the drawer', async () => {
     mockFetch({
       'GET /entities/example-decant-store': { body: entity() },
       'POST /recent': { status: 204 },
@@ -302,4 +327,39 @@ describe('EntityDrawer', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByTestId('location')).not.toHaveTextContent('entity=')
   })
+
+  it('does not reopen the flag dialog when the same record is opened again after Close', async () => {
+    mockFetch({
+      'GET /entities/example-decant-store': { body: entity() },
+      'POST /recent': { status: 204 },
+    })
+    const consoleError = vi.spyOn(console, 'error')
+    const user = userEvent.setup()
+    renderPage(
+      <>
+        <OpenButton id="example-decant-store" />
+        <EntityDrawer />
+      </>,
+      '/?entity=example-decant-store',
+    )
+
+    await user.click(await screen.findByRole('button', { name: 'Flag this record' }))
+    await user.click(screen.getByRole('button', { name: 'Close details' }))
+    await user.click(screen.getByRole('button', { name: 'Open example-decant-store' }))
+
+    expect(await screen.findByRole('button', { name: 'Flag this record' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Flag Example Decant Store' })).not.toBeInTheDocument()
+    const duplicateKeys = consoleError.mock.calls.filter((args) => String(args[0]).includes('same key'))
+    expect(duplicateKeys).toEqual([])
+    consoleError.mockRestore()
+  })
 })
+
+function OpenButton({ id }: { id: string }) {
+  const { open } = useDrawer()
+  return (
+    <button type="button" onClick={() => open(id)}>
+      Open {id}
+    </button>
+  )
+}
