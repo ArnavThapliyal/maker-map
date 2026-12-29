@@ -3,7 +3,7 @@ import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { api } from '../api/client'
 import type { AppliedFilters, Entity, NLSearchRequest } from '../api/types'
-import { EntityResults } from '../components/EntityCard'
+import { EntityResults, MoreResults } from '../components/EntityCard'
 import { SearchControls } from '../components/SearchControls'
 import { label } from '../format'
 import {
@@ -179,6 +179,7 @@ export function SearchPage() {
         </section>
       )}
       <EntityResults data={resultsData} isPending={resultsPending} error={resultsError} />
+      {!showingNlResults && !isNlPending && <MoreResults count={entities.data?.length} />}
     </section>
   )
 }

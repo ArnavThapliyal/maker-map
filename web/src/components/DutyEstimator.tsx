@@ -194,17 +194,19 @@ export function DutyEstimator({ entity }: { entity: Entity }) {
       setValidationError('Item value and shipping cost must be 0 or greater.')
       return
     }
-    const fallbackCategory = matched?.category ?? entity.categories[0]
-    if (!hsChapter && !fallbackCategory) {
+    // An unmapped category would only come back as a 422, so ask for a chapter instead.
+    if (!hsChapter) {
       setValidationError('Select an HS chapter.')
       return
     }
+    // Sending the category, not its chapter, keeps the API's note on how rough that mapping is.
+    const mappedCategory = hsChapterChoice === null ? matched?.category : undefined
     setValidationError(null)
     saveDestination(effectiveDestination)
     estimate.mutate({
       origin_country: entity.origin_country,
       destination_country: effectiveDestination,
-      ...(hsChapter ? { hs_chapter: hsChapter } : { category: fallbackCategory }),
+      ...(mappedCategory ? { category: mappedCategory } : { hs_chapter: hsChapter }),
       shipping_scope: entity.shipping_scope,
       item_value: itemNum,
       shipping_cost: shippingNum,

@@ -91,7 +91,9 @@ function Record({ entity }: { entity: Entity }) {
 export function EntityDrawer() {
   const { entityId, close } = useDrawer()
   const queryClient = useQueryClient()
-  const [flagging, setFlagging] = useState(false)
+  // Keyed by record so an open flag dialog never carries over to another record.
+  const [flaggingId, setFlaggingId] = useState<string | null>(null)
+  const flagging = flaggingId !== null && flaggingId === entityId
   const { data, isPending, error } = useQuery({
     queryKey: ['entity', entityId],
     queryFn: () => api.getEntity(entityId ?? ''),
@@ -116,11 +118,14 @@ export function EntityDrawer() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close()
+      if (event.key !== 'Escape') return
+      // Escape closes the topmost layer: the flag dialog before the drawer under it.
+      if (flagging) setFlaggingId(null)
+      else close()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [close])
+  }, [close, flagging])
 
   if (entityId === null) return null
 
@@ -136,12 +141,14 @@ export function EntityDrawer() {
       {error && <p role="alert">Could not load this record: {error.message}</p>}
       {data && (
         <>
-          <button type="button" onClick={() => setFlagging(true)}>
+          <button type="button" onClick={() => setFlaggingId(data.id)}>
             Flag this record
           </button>
           <Record entity={data} />
           <DutyEstimator key={data.id} entity={data} />
-          {flagging && <FlagDialog entityId={data.id} entityName={data.name} onClose={() => setFlagging(false)} />}
+          {flagging && (
+            <FlagDialog key={data.id} entityId={data.id} entityName={data.name} onClose={() => setFlaggingId(null)} />
+          )}
         </>
       )}
     </aside>

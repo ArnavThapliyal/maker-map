@@ -200,7 +200,8 @@ describe('SearchPage', () => {
     await user.type(screen.getByRole('searchbox'), 'slow query')
     await user.click(screen.getByRole('button', { name: 'Search' }))
 
-    // While NL is still pending, user switches to a facet filter (plain search)
+    // While NL is still pending, user leaves NL mode and picks a facet (plain search)
+    await user.click(screen.getByLabelText('Natural language'))
     await user.selectOptions(screen.getByLabelText('Shipping scope'), 'domestic')
     expect(await screen.findByRole('button', { name: 'Newer Domestic Maker' })).toBeInTheDocument()
 
@@ -333,5 +334,68 @@ describe('SearchPage', () => {
     await user.click(screen.getByRole('button', { name: 'Search' }))
 
     await waitFor(() => expect(location()).toBe('/?entity=opened-id&q=attar'))
+  })
+
+  it('offers more results when a full page comes back, and starts over when a filter changes', async () => {
+    const page = (n: number) => Array.from({ length: n }, (_, i) => entity({ id: `e${i}`, name: `Maker ${i}` }))
+    const fetchMock = mockFetch({
+      'GET /entities': (_body, url) => ({ body: page(Math.min(Number(url.searchParams.get('limit')), 60)) }),
+      'GET /recent': { body: [] },
+    })
+    const user = userEvent.setup()
+    renderPage(<SearchPage />)
+
+    await screen.findByRole('button', { name: 'Maker 49' })
+    await user.click(screen.getByRole('button', { name: 'Show more' }))
+
+    expect(await screen.findByRole('button', { name: 'Maker 59' })).toBeInTheDocument()
+    expect(calls(fetchMock).at(-1)?.url.searchParams.get('limit')).toBe('100')
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Price tier'), 'budget')
+    await waitFor(() => expect(location()).toBe('/?price_tier=budget'))
+  })
+
+  it('keeps the NL sentence when a result opens, and re-runs NL search when a facet changes', async () => {
+    const fetchMock = mockFetch({
+      'GET /entities': { body: [] },
+      'GET /recent': { body: [] },
+      'POST /search/nl': {
+        body: {
+          results: [entity({ id: 'nl-maker', name: 'NL Perfume Co' })],
+          applied_filters: {
+            q: 'perfume',
+            entity_type: null,
+            category: null,
+            shipping_scope: null,
+            origin_country: 'IN',
+            price_tier: 'budget',
+            format: null,
+          },
+          parser: 'rules',
+          note: null,
+        },
+      },
+    })
+    const user = userEvent.setup()
+    renderPage(<SearchPage />)
+    await user.click(screen.getByLabelText('Natural language'))
+    await user.type(screen.getByRole('searchbox'), 'cheap perfume india')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+
+    await user.click(await screen.findByRole('button', { name: 'NL Perfume Co' }))
+    await waitFor(() => expect(location()).toBe('/?entity=nl-maker'))
+    expect(screen.getByRole('searchbox')).toHaveValue('cheap perfume india')
+
+    await user.selectOptions(screen.getByLabelText('Price tier'), 'premium')
+
+    await waitFor(() => {
+      const nlCalls = calls(fetchMock).filter((c) => c.url.pathname === '/search/nl')
+      expect(nlCalls.at(-1)?.body).toEqual({ query: 'cheap perfume india', filters: { price_tier: 'premium' } })
+    })
+    const sentenceAsKeywords = calls(fetchMock).some(
+      (c) => c.url.pathname === '/entities' && c.url.searchParams.get('q') === 'cheap perfume india',
+    )
+    expect(sentenceAsKeywords).toBe(false)
   })
 })

@@ -41,7 +41,8 @@ export function SearchControls({ hidden = [], nlMode = false, onNlModeChange, on
     onPlainSearch?.()
     const data = new FormData(form)
     setParams((prev) => {
-      let next = prev
+      // New filters start again from the first page.
+      let next = withParam(prev, 'limit', null)
       for (const key of FILTER_KEYS) {
         if (hidden.includes(key)) continue
         next = withParam(next, key, String(data.get(key) ?? '').trim() || null)
@@ -50,9 +51,7 @@ export function SearchControls({ hidden = [], nlMode = false, onNlModeChange, on
     })
   }
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    const form = event.currentTarget
+  const run = (form: HTMLFormElement) => {
     const data = new FormData(form)
     const rawQ = String(data.get('q') ?? '').trim()
     if (nlMode && onNlSearch && rawQ) {
@@ -69,11 +68,19 @@ export function SearchControls({ hidden = [], nlMode = false, onNlModeChange, on
     apply(form)
   }
 
+  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    run(event.currentTarget)
+  }
+
+  // Only the filters, not ?entity= or ?tab=: opening the drawer must not reset what was typed.
+  const formKey = FILTER_KEYS.map((key) => params.get(key) ?? '').join('\u0000')
+
   const facets = FILTER_KEYS.filter((key) => key !== 'q' && !hidden.includes(key))
 
   return (
     // Remounting on URL change keeps the uncontrolled inputs in step with back/forward navigation.
-    <form key={params.toString()} className="search" role="search" onSubmit={onSubmit}>
+    <form key={formKey} className="search" role="search" onSubmit={onSubmit}>
       <div className="search-row">
         <label htmlFor="search-q" className="visually-hidden">
           {FILTER_LABELS.q}
@@ -107,7 +114,9 @@ export function SearchControls({ hidden = [], nlMode = false, onNlModeChange, on
                   name={key}
                   defaultValue={params.get(key) ?? ''}
                   onChange={(e) => {
-                    if (e.currentTarget.form) apply(e.currentTarget.form)
+                    // In natural-language mode a facet change re-runs that search, not a
+                    // keyword search for the whole sentence.
+                    if (e.currentTarget.form) run(e.currentTarget.form)
                   }}
                 >
                   <option value="">Any</option>

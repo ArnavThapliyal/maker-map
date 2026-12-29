@@ -136,10 +136,11 @@ describe('EntityDrawer', () => {
     expect(screen.getByRole('note')).toHaveTextContent(META.disclaimer)
 
     const estimateCall = calls(fetchMock).find((c) => c.method === 'POST' && c.url.pathname === '/duty/estimate')
+    // The auto-mapped category is sent as a category so the API can add its mapping note.
     expect(estimateCall?.body).toEqual({
       origin_country: 'SE',
       destination_country: 'IN',
-      hs_chapter: '94',
+      category: 'furniture',
       shipping_scope: 'international',
       item_value: 250,
       shipping_cost: 40,
@@ -259,5 +260,46 @@ describe('EntityDrawer', () => {
     } else {
       expect(screen.queryByText('Duty')).not.toBeInTheDocument()
     }
+  })
+
+  it('asks for an HS chapter instead of sending an unmapped category', async () => {
+    const fetchMock = mockFetch({
+      'GET /entities/metal': {
+        body: entity({ id: 'metal', name: 'Metal Works', categories: ['metalwork'], shipping_scope: 'international' }),
+      },
+      'POST /recent': { status: 204 },
+      'GET /duty/meta': { body: META },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=metal')
+
+    await user.click(await screen.findByText('Import duty estimator'))
+    await user.type(await screen.findByLabelText('Item value'), '100')
+    await user.click(screen.getByRole('button', { name: 'Estimate duty' }))
+
+    expect(await screen.findByText('Select an HS chapter.')).toBeInTheDocument()
+    expect(calls(fetchMock).some((c) => c.url.pathname === '/duty/estimate')).toBe(false)
+  })
+
+  it('closes only the flag dialog on Escape and never reopens it on the next record', async () => {
+    mockFetch({
+      'GET /entities/example-decant-store': { body: entity() },
+      'POST /recent': { status: 204 },
+    })
+    const user = userEvent.setup()
+    renderPage(<EntityDrawer />, '/?entity=example-decant-store')
+
+    await user.click(await screen.findByRole('button', { name: 'Flag this record' }))
+    expect(screen.getByRole('heading', { name: 'Flag Example Decant Store' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    expect(screen.queryByRole('heading', { name: 'Flag Example Decant Store' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Entity details' })).toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('?entity=example-decant-store')
+
+    await user.click(screen.getByRole('button', { name: 'Flag this record' }))
+    await user.keyboard('{Escape}')
+    await user.keyboard('{Escape}')
+    expect(screen.getByTestId('location')).not.toHaveTextContent('entity=')
   })
 })
