@@ -65,14 +65,15 @@ def create_app(
     app.state.validator = load_validator(schema_path or config.schema_path())
     app.state.duty_data = duty.load_duty_data(duty_dir or config.duty_dir())
     app.state.llm_transport = llm_transport
+    # The last middleware added runs first: CORS goes outermost, so the refusals
+    # UploadLimit sends still carry the headers the dashboard needs to read them.
+    app.add_middleware(UploadLimit)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(config.CORS_ORIGINS),
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
-
-    app.add_middleware(UploadLimit)
 
     @app.get("/health")
     def health() -> dict[str, str]:
