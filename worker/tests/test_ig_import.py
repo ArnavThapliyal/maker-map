@@ -7,6 +7,7 @@ from conftest import API, WORKER, Rig, fixture_html
 
 from maker_map_worker.api_client import Job
 from maker_map_worker.config import Settings
+from maker_map_worker.ig_import import parse_ig_export
 from maker_map_worker.loop import Worker
 
 
@@ -463,6 +464,77 @@ async def test_ig_export_without_valid_handles_skips_quick_add(
         "skipped 1 links that are not profiles",
         "skipped 0 duplicates",
     ]
+
+
+GERMAN_HTML_EXPORT = """<html><body><main>
+<div class="pam uiBoxWhite"><h2>example.studio</h2><div class="_2let"><div>
+<div>Gespeichert</div>
+<div><a href="https://www.instagram.com/p/C1/">https://www.instagram.com/p/C1/</a></div>
+</div></div></div>
+<div class="pam uiBoxWhite"><div class="_2let"><div>
+<div>Gespeichert</div>
+<div><a href="https://www.instagram.com/p/C2/">https://www.instagram.com/p/C2/</a></div>
+</div></div></div>
+</main></body></html>"""
+
+
+def test_localised_label_next_to_the_link_is_not_taken_as_the_owner() -> None:
+    parsed = parse_ig_export(GERMAN_HTML_EXPORT, "saved_posts.html")
+
+    assert parsed.handles == ["example.studio"]
+
+
+def test_json_entry_with_a_caption_title_falls_back_to_its_profile_link() -> None:
+    content = json.dumps(
+        {
+            "saved_saved_media": [
+                {
+                    "title": "Lovely oak chairs!",
+                    "string_map_data": {
+                        "Profile": {"href": "https://www.instagram.com/_u/oak.workshop"}
+                    },
+                }
+            ]
+        }
+    )
+
+    parsed = parse_ig_export(content, "saved_posts.json")
+
+    assert parsed.handles == ["oak.workshop"]
+
+
+async def test_transient_error_after_a_rejected_first_item_retries_the_job(
+    rig: Rig, settings: Settings, web: respx.MockRouter
+) -> None:
+    content = json.dumps(
+        {
+            "saved_saved_media": [
+                {"title": name, "string_map_data": {"Saved on": {"href": url}}}
+                for name, url in [
+                    ("rejected.by.api", "https://www.instagram.com/p/1/"),
+                    ("good.one", "https://www.instagram.com/p/2/"),
+                ]
+            ]
+        }
+    )
+    calls = 0
+
+    def quick_add_handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls <= 2:
+            return httpx.Response(
+                422, json={"detail": [{"path": "$.items[0]", "message": "no"}]}
+            )
+        raise httpx.ConnectError("api restarting")
+
+    web.post(f"{API}/quick-add").mock(side_effect=quick_add_handler)
+    fail = web.post(f"{API}/jobs/17/fail").respond(200, json={})
+    payload = {"filename": "saved_posts.json", "content": content}
+
+    await _worker(rig, settings).handle(Job(17, "ig_export_import", payload, 1))
+
+    assert _body(fail)["retryable"] is True
 
 
 @pytest.mark.parametrize(

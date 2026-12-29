@@ -1,12 +1,17 @@
 """SearXNG JSON search; failures surface as SearchUnavailable so the pipeline can degrade."""
 
+import re
 from dataclasses import dataclass
 
 import httpx
 
 
 class SearchUnavailable(Exception):
-    pass
+    """Search failed; `transient` is False when search is switched off, not broken."""
+
+    def __init__(self, reason: str, transient: bool = True) -> None:
+        super().__init__(reason)
+        self.transient = transient
 
 
 @dataclass(frozen=True)
@@ -16,8 +21,12 @@ class SearchResult:
     content: str
 
     def mentions(self, needle: str) -> bool:
+        """The needle as a whole word: @co must not match "company" or ".com"."""
+        if not needle:
+            return False
         text = f"{self.url} {self.title} {self.content}".lower()
-        return needle.lower() in text
+        word = rf"(?<![a-z0-9]){re.escape(needle.lower())}(?![a-z0-9])"
+        return re.search(word, text) is not None
 
 
 class SearxClient:
@@ -27,7 +36,7 @@ class SearxClient:
 
     async def search(self, query: str) -> list[SearchResult]:
         if not self._base:
-            raise SearchUnavailable("SEARXNG_URL is not set")
+            raise SearchUnavailable("SEARXNG_URL is not set", transient=False)
         try:
             response = await self._http.get(
                 f"{self._base}/search", params={"q": query, "format": "json"}

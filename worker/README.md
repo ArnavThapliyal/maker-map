@@ -32,7 +32,7 @@ The draft never includes `flags`, keeps the current `sources` and appends new on
 
 ## Job handling
 
-`src/maker_map_worker/loop.py` claims with `kinds: ["quick_add", "reverify", "ig_export_import"]`, renews the lease with a heartbeat every 60 seconds while working, and stops work without reporting when the API answers 404 or 409. A site that does not load, or that robots.txt rules out, does not fail the job: it completes as `unresolved` or without a draft, with a note. Failures are reported with `POST /jobs/{id}/fail`:
+`src/maker_map_worker/loop.py` claims with `kinds: ["quick_add", "reverify", "ig_export_import"]`, renews the lease with a heartbeat every 60 seconds while working, and stops work without reporting when the API answers 404 or 409. A site that does not load, or that robots.txt rules out, does not fail the job: it completes as `unresolved` or without a draft, with a note. The exception is a bare handle while SearXNG is unreachable: search is the only way to resolve it, so the job fails as retryable and is requeued (`src/maker_map_worker/resolve.py`). Failures are reported with `POST /jobs/{id}/fail`:
 - retryable: network and HTTP errors while talking to the API during the job;
 - not retryable: bad payloads, an unknown job kind or flag type, a deleted entity, a draft the API rejects with 422, and unexpected errors.
 

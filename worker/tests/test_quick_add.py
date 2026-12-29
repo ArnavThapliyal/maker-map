@@ -14,6 +14,7 @@ from conftest import (
 )
 
 from maker_map_worker.config import Settings
+from maker_map_worker.fetch import FetchError
 from maker_map_worker.resolve import BadInput
 
 CLAY_HANDLE = {
@@ -112,6 +113,53 @@ async def test_search_outage_degrades_to_a_draft_with_a_note(
     assert any(
         note.startswith("search unavailable: ConnectError") for note in result["notes"]
     )
+
+
+async def test_handle_job_is_retried_while_search_is_down(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get(f"{SEARX}/search").mock(side_effect=httpx.ConnectError("refused"))
+
+    with pytest.raises(FetchError) as caught:
+        await rig.collector.quick_add(handle_payload("@example.studio"))
+
+    assert caught.value.retryable is True
+
+
+async def test_search_hit_for_the_handle_matches_regardless_of_case(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    search_results(
+        web,
+        [
+            {
+                "url": "https://www.instagram.com/example.studio/",
+                "title": "Example Studio",
+                "content": "",
+            }
+        ],
+    )
+
+    resolution = await rig.resolver.from_handle(
+        ("instagram", "Example.Studio"), "handle"
+    )
+
+    assert resolution.search_confirmed == {("instagram", "Example.Studio")}
+
+
+async def test_very_short_handle_does_not_claim_unrelated_sites(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    search_results(
+        web,
+        [{"url": "https://www.something.com/", "title": "Some company", "content": ""}],
+    )
+    shop = web.get("https://www.something.com/").respond(200, html="<html></html>")
+
+    resolution = await rig.resolver.from_handle(("instagram", "co"), "handle")
+
+    assert resolution.pages == []
+    assert shop.called is False
 
 
 async def test_name_dot_word_handle_that_answers_dns_and_200_resolves_to_website(

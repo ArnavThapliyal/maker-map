@@ -204,6 +204,36 @@ async def test_geocoder_error_is_skipped(
     assert await Geocoder(NOMINATIM, http).city("Jaipur", "IN") is None
 
 
+async def test_geocoder_error_is_not_remembered(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    web.get(f"{NOMINATIM}/search").mock(
+        side_effect=[
+            httpx.Response(429),
+            httpx.Response(200, json=[{"lat": "26.91", "lon": "75.79"}]),
+        ]
+    )
+    geocoder = Geocoder(NOMINATIM, http)
+
+    first = await geocoder.city("Jaipur", "IN")
+    second = await geocoder.city("Jaipur", "IN")
+
+    assert (first, second) == (None, (26.91, 75.79))
+
+
+async def test_robots_server_error_is_not_remembered(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/robots.txt").mock(
+        side_effect=[httpx.Response(503), httpx.Response(404)]
+    )
+
+    first = await rig.fetcher.allowed("https://example.com/")
+    second = await rig.fetcher.allowed("https://example.com/")
+
+    assert (first, second) == (False, True)
+
+
 async def test_redirect_to_instagram_is_not_followed(
     rig: Rig, web: respx.MockRouter
 ) -> None:

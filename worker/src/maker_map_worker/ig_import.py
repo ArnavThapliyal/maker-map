@@ -18,7 +18,8 @@ IG_USERNAME = re.compile(r"^[A-Za-z0-9._]{1,30}$")
 _POST_OR_REEL_SEGMENTS = frozenset({"p", "reel", "reels", "tv"})
 _STOP_ANCESTORS = frozenset({"html", "body", "main", "ul", "ol", "table", "tbody"})
 _IGNORED_TEXT_TAGS = frozenset(
-    {"head", "title", "script", "style", "a", "h1", "h2", "h3", "h4", "h5", "h6"}
+    # Meta's HTML export puts each card's owner in an <h2>, so h2 text is kept.
+    {"head", "title", "script", "style", "a", "h1", "h3", "h4", "h5", "h6"}
 )
 _VOID_TAGS = frozenset(
     {
@@ -172,12 +173,25 @@ def _preceding_texts(node: _Element, stop_at: _Element) -> tuple[list[str], bool
 
 
 def _owner_before_anchor(anchor: _Element) -> str | None:
+    """The username in the card header, before the part that holds the link.
+
+    Only text from earlier siblings counts: the label next to the link ("Saved on",
+    or one word in other languages, such as "Gespeichert") is not an owner.
+    """
     block = _entry_block(anchor)
-    texts, _ = _preceding_texts(block, anchor)
-    for text in reversed(texts):
-        if _is_valid_username(text):
-            return text
-    return None
+    header: list[str] = []
+    for child in block.children:
+        if child is anchor:
+            break
+        if isinstance(child, str):
+            if child.strip():
+                header.append(child.strip())
+            continue
+        texts, found = _preceding_texts(child, anchor)
+        if found:
+            break
+        header.extend(texts)
+    return next((text for text in header if _is_valid_username(text)), None)
 
 
 def _extract_json_items(raw: object) -> list[dict[str, object]]:
@@ -237,12 +251,11 @@ def _parse_json(content: str) -> ParsedExport:
             continue
         title = item.get("title")
         owner = title.strip().lstrip("@") if isinstance(title, str) else ""
-        if owner:
-            if _is_valid_username(owner):
-                collector.add(owner)
-            else:
-                collector.skipped_non_profiles += 1
+        if owner and _is_valid_username(owner):
+            collector.add(owner)
             continue
+        # A title that is not a username (a caption, a localised label) still leaves the
+        # links to try.
         for href in hrefs:
             username = _username_from_url(href)
             if username:
@@ -305,7 +318,7 @@ async def queue_handles(api: ApiClient, parsed: ParsedExport) -> JobResult:
             continue
         except httpx.HTTPError as exc:
             # Propagate if nothing was queued yet so a retry does not duplicate work.
-            if not (queued or rejected):
+            if queued == 0:
                 raise
             remaining = len(lines) - start
             stopped_note = (
@@ -325,7 +338,7 @@ async def queue_handles(api: ApiClient, parsed: ParsedExport) -> JobResult:
             except QuickAddRejected as exc:
                 rejected.append(f"rejected {line}: {exc.reason}")
             except httpx.HTTPError as exc:
-                if not (queued or rejected):
+                if queued == 0:
                     raise
                 remaining = len(lines) - (start + offset)
                 stopped_note = (

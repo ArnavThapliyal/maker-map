@@ -3,7 +3,7 @@ import json
 
 import pytest
 import respx
-from conftest import API, SCHEMA, Rig, search_results, serve_clay_studio
+from conftest import API, SCHEMA, Rig, fixture_html, search_results, serve_clay_studio
 
 from maker_map_worker.config import REPO_ROOT
 from maker_map_worker.resolve import BadInput
@@ -74,6 +74,29 @@ async def test_wrong_link_drops_unconfirmed_handle(
     assert draft["sources"][0] == CURRENT["sources"][0]
     assert "dropped unconfirmed handles: instagram:someone.else" in result["notes"]
     assert SCHEMA.errors(draft) == []
+
+
+async def test_wrong_link_on_the_first_handle_still_bio_checks_the_second(
+    rig: Rig, web: respx.MockRouter
+) -> None:
+    record = copy.deepcopy(CURRENT)
+    record["handles"] = list(reversed(record["handles"]))
+    serve_entity(web, record)
+    serve_clay_studio(web)
+    web.get("https://linktr.ee/robots.txt").respond(404)
+    web.get("https://linktr.ee/example.studio").respond(
+        200, html=fixture_html("linktree.html")
+    )
+    search_results(
+        web,
+        [{"url": "https://linktr.ee/example.studio", "title": "", "content": ""}],
+    )
+
+    result = await rig.collector.reverify(reverify("wrong_link"))
+
+    draft = result["draft"]
+    assert [h["username"] for h in draft["handles"]] == ["example.studio"]
+    assert draft["link_confidence"] == 0.9
 
 
 async def test_wrong_scope_re_extracts_shipping(

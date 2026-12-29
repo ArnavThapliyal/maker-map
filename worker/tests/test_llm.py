@@ -136,6 +136,29 @@ async def test_fenced_json_reply_is_accepted(http: httpx.AsyncClient) -> None:
     assert fields["name"] == "Example Clay Studio"
 
 
+async def test_repeated_items_and_lowercase_countries_are_tidied(
+    http: httpx.AsyncClient,
+) -> None:
+    extractor = LlmExtractor(LLM, "local-model", "", SCHEMA, http)
+    content = (
+        "Here is the JSON:\n```JSON\n"
+        + json.dumps(
+            llm_fields(
+                categories=["ceramics", "pottery", "ceramics", " "],
+                origin_country="in",
+                ships_to=["in", "IN", "us"],
+            )
+        )
+        + "\n```"
+    )
+
+    fields = extractor.parse(content)
+
+    assert fields["categories"] == ["ceramics", "pottery"]
+    assert fields["origin_country"] == "IN"
+    assert fields["ships_to"] == ["IN", "US"]
+
+
 def test_response_schema_is_nullable_entity_subset() -> None:
     schema = response_schema(SCHEMA)
 

@@ -27,6 +27,8 @@ log = logging.getLogger(__name__)
 # Instagram forbids automated collection; handles are resolved through the open web only.
 BLOCKED_HOSTS = ("instagram.com",)
 MAX_REDIRECTS = 5
+ROBOTS_TTL_SECONDS = 6 * 60 * 60
+MAX_ROBOTS_CACHED = 1000
 # Shop pages are small; anything bigger is a download (catalogue PDF, video) not worth parsing.
 MAX_BODY_BYTES = 5 * 1024 * 1024
 # robots.txt is text/plain; a missing Content-Type is accepted as many small sites omit it.
@@ -182,7 +184,7 @@ class Fetcher:
     def __init__(self, settings: Settings, client: httpx.AsyncClient) -> None:
         self._settings = settings
         self._http = client
-        self._robots: dict[str, RobotFileParser] = {}
+        self._robots: dict[str, tuple[RobotFileParser, float]] = {}
         self._throttle = Throttle(settings.per_host_interval)
         self._browser = _Browser()
 
@@ -228,20 +230,25 @@ class Fetcher:
     async def allowed(self, url: str) -> bool:
         parts = urlsplit(url)
         origin = f"{parts.scheme}://{parts.netloc}"
-        parser = self._robots.get(origin)
-        if parser is None:
-            parser = await self._load_robots(origin)
-            self._robots[origin] = parser
+        cached = self._robots.get(origin)
+        if cached is not None and time.monotonic() - cached[1] < ROBOTS_TTL_SECONDS:
+            return cached[0].can_fetch(USER_AGENT, url)
+        parser, lasting = await self._load_robots(origin)
+        if lasting:
+            if len(self._robots) >= MAX_ROBOTS_CACHED:
+                self._robots.pop(next(iter(self._robots)))
+            self._robots[origin] = (parser, time.monotonic())
         return parser.can_fetch(USER_AGENT, url)
 
-    async def _load_robots(self, origin: str) -> RobotFileParser:
+    async def _load_robots(self, origin: str) -> tuple[RobotFileParser, bool]:
+        """The parsed rules, and whether they may be cached (not a passing outage)."""
         parser = RobotFileParser(f"{origin}/robots.txt")
         try:
             response = await self._request(f"{origin}/robots.txt")
         except FetchError:
             # An unreachable robots.txt usually means the site is down; let the page fetch fail.
             parser.parse([])
-            return parser
+            return parser, False
         # Same reading of status codes as urllib.robotparser.RobotFileParser.read:
         # 401/403 and server errors forbid everything, other 4xx allow everything.
         status = response.status_code
@@ -251,7 +258,7 @@ class Fetcher:
             parser.parse([])
         else:
             parser.parse(response.text.splitlines())
-        return parser
+        return parser, status < 500
 
     async def _request(self, url: str) -> httpx.Response:
         attempts = self._settings.fetch_retries + 1

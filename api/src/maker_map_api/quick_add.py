@@ -20,7 +20,8 @@ SOCIAL_HOSTS = {
 # Path segments that come before the seller's name, e.g. etsy.com/shop/<name>.
 NAME_PREFIXES = {
     "etsy": {"shop"},
-    "instagram": {"stories"},
+    # instagram.com/_u/<name> is the app-link form of a profile URL.
+    "instagram": {"stories", "_u"},
     "youtube": {"c", "user"},
 }
 # First path segments that point at a post, listing or app page rather than a seller.

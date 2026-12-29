@@ -121,6 +121,9 @@ class Collector:
             return await self._reverify_dead_url(base, website, primary)
         if flag_type == "wrong_link":
             resolution = await self._resolve_existing(website, primary, True)
+            # Any of the handles may be the wrong one, so each gets its own bio check.
+            for handle in handles[1:]:
+                await self._resolver.confirm_bio_links(resolution, handle)
             return await self._reverify_links(base, handles, resolution)
         if isinstance(flag_type, str) and flag_type in FIELD_RECHECKS:
             keys, refresh_links = FIELD_RECHECKS[flag_type]

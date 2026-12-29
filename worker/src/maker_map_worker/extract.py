@@ -29,7 +29,8 @@ SOCIAL_HOSTS = {
 }
 NAME_PREFIXES = {
     "etsy": {"shop"},
-    "instagram": {"stories"},
+    # instagram.com/_u/<name> is the app-link form of a profile URL.
+    "instagram": {"stories", "_u"},
     "youtube": {"c", "user"},
 }
 NOT_A_SELLER = {
