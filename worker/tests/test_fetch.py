@@ -1,6 +1,7 @@
 import asyncio
 from types import SimpleNamespace
 
+import httpcore
 import httpx
 import pytest
 import respx
@@ -16,6 +17,7 @@ from maker_map_worker.fetch import (
     FetchError,
     Page,
     RobotsDisallowed,
+    _PublicOnlyBackend,
     check_target,
     looks_like_js_shell,
     public_only_transport,
@@ -353,11 +355,115 @@ async def test_oversized_page_is_refused(rig: Rig, web: respx.MockRouter) -> Non
         "http://[64:ff9b::7f00:1]/",
         "http://[64:ff9b:1::a00:5]/",
         "http://[2002:a9fe:a9fe::]/",
+        # Every other form that carries an IPv4 address, each wrapping a private one.
+        "http://[::ffff:127.0.0.1]/",
+        "http://[::ffff:10.0.0.1]/",
+        "http://[::ffff:0:127.0.0.1]/",
+        "http://[::ffff:0:a9fe:a9fe]/",
+        "http://[::127.0.0.1]/",
+        "http://[::a00:1]/",
+        "http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/",
+        # Plain IPv6 ranges that are never public.
+        "http://[::1]/",
+        "http://[::]/",
+        "http://[fe80::1]/",
+        "http://[fd00::1]/",
+        "http://[ff02::1]/",
+        "http://[100::1]/",
+        "http://[2001:db8::1]/",
     ],
 )
 async def test_ipv6_wrapping_a_private_ipv4_is_blocked(url: str) -> None:
     with pytest.raises(BlockedAddress):
         await check_target(url)
+
+
+@pytest.mark.parametrize(
+    "address", ["8.8.8.8", "2606:4700:4700::1111", "64:ff9b::808:808"]
+)
+async def test_public_address_in_any_form_is_allowed(address: str) -> None:
+    await check_target(
+        f"http://[{address}]/" if ":" in address else f"http://{address}/"
+    )
+
+
+class FakeSocketLayer:
+    """Stands in for the network: connecting to an address in `down` fails."""
+
+    def __init__(self, down: set[str]) -> None:
+        self.down = down
+        self.tried: list[str] = []
+
+    async def connect_tcp(self, host: str, port: int, **_: object) -> object:
+        self.tried.append(host)
+        if host in self.down:
+            raise httpcore.ConnectError(f"{host} unreachable")
+        return f"stream to {host}"
+
+
+def backend_resolving_to(
+    monkeypatch: pytest.MonkeyPatch, addresses: list[str], down: set[str]
+) -> tuple[_PublicOnlyBackend, FakeSocketLayer]:
+    async def resolve(_host: str) -> list[str]:
+        return addresses
+
+    monkeypatch.setattr("maker_map_worker.fetch.resolve_host", resolve)
+    backend = _PublicOnlyBackend()
+    network = FakeSocketLayer(down)
+    monkeypatch.setattr(backend, "_inner", network)
+    return backend, network
+
+
+async def test_connection_falls_back_to_the_next_checked_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A container with no IPv6 route cannot reach the AAAA answer that comes first.
+    backend, network = backend_resolving_to(
+        monkeypatch, ["2606:4700:4700::1111", PUBLIC_IP], down={"2606:4700:4700::1111"}
+    )
+
+    stream = await backend.connect_tcp("dual.test", 443)
+
+    assert stream == f"stream to {PUBLIC_IP}"
+    assert network.tried == ["2606:4700:4700::1111", PUBLIC_IP]
+
+
+async def test_connection_stops_at_the_first_address_that_answers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend, network = backend_resolving_to(
+        monkeypatch, [PUBLIC_IP, "8.8.4.4"], down=set()
+    )
+
+    await backend.connect_tcp("dual.test", 443)
+
+    assert network.tried == [PUBLIC_IP]
+
+
+async def test_connection_fails_when_every_checked_address_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend, network = backend_resolving_to(
+        monkeypatch, [PUBLIC_IP, "8.8.4.4"], down={PUBLIC_IP, "8.8.4.4"}
+    )
+
+    with pytest.raises(httpcore.ConnectError, match="8.8.4.4 unreachable"):
+        await backend.connect_tcp("dual.test", 443)
+
+    assert network.tried == [PUBLIC_IP, "8.8.4.4"]
+
+
+async def test_connection_is_refused_when_any_answer_is_private(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend, network = backend_resolving_to(
+        monkeypatch, [PUBLIC_IP, "10.0.0.5"], down=set()
+    )
+
+    with pytest.raises(BlockedAddress):
+        await backend.connect_tcp("mixed.test", 443)
+
+    assert network.tried == []
 
 
 async def test_connection_goes_to_the_checked_address_so_dns_cannot_rebind(

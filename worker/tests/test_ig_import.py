@@ -497,6 +497,62 @@ def test_owner_is_found_when_a_single_card_is_wrapped_in_extra_containers() -> N
     assert parsed.handles == ["example.studio"]
 
 
+CARD = '<div class="card"><h2>maker.one</h2>{link}</div>'
+LINK = '<a href="https://www.instagram.com/p/C1/">https://www.instagram.com/p/C1/</a>'
+LABELLED_LINK = f"<div><div>Gespeichert</div><div>{LINK}</div></div>"
+
+
+@pytest.mark.parametrize(
+    "wrapped",
+    [
+        "{card}",
+        "<div>{card}</div>",
+        "<div><div>{card}</div></div>",
+        "<div><div><div><div><div>{card}</div></div></div></div></div>",
+        "<ul><li>{card}</li></ul>",
+        "<section><article>{card}</article></section>",
+    ],
+    ids=["bare", "one", "two", "five", "list-item", "article"],
+)
+@pytest.mark.parametrize(
+    "link",
+    [LINK, f"<div>{LINK}</div>", LABELLED_LINK],
+    ids=["link", "link-in-div", "labelled"],
+)
+def test_single_card_owner_is_found_at_any_wrapper_depth(
+    wrapped: str, link: str
+) -> None:
+    card = CARD.format(link=link)
+    content = f"<html><body><main>{wrapped.format(card=card)}</main></body></html>"
+
+    parsed = parse_ig_export(content, "saved_posts.html")
+
+    assert parsed.handles == ["maker.one"]
+
+
+def test_wrapped_cards_side_by_side_each_keep_their_owner() -> None:
+    cards = "".join(
+        f'<li><div class="card"><h2>maker.{n}</h2><div>'
+        f'<a href="https://www.instagram.com/p/C{n}/">post</a></div></div></li>'
+        for n in (1, 2)
+    )
+    content = f"<html><body><main><ul>{cards}</ul></main></body></html>"
+
+    parsed = parse_ig_export(content, "saved_posts.html")
+
+    assert parsed.handles == ["maker.1", "maker.2"]
+
+
+def test_card_with_no_header_does_not_take_its_label_as_the_owner() -> None:
+    content = (
+        f"<html><body><main><div><div>{LABELLED_LINK}</div></div></main></body></html>"
+    )
+
+    parsed = parse_ig_export(content, "saved_posts.html")
+
+    assert parsed.handles == []
+
+
 def test_json_entry_with_a_caption_title_falls_back_to_its_profile_link() -> None:
     content = json.dumps(
         {

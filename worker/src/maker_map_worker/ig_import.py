@@ -172,25 +172,61 @@ def _preceding_texts(node: _Element, stop_at: _Element) -> tuple[list[str], bool
     return texts, False
 
 
-def _unwrap(block: _Element, anchor: _Element) -> _Element:
-    """Step into wrappers that hold only the card, so the card's header is a child.
+_HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 
-    A one-post export wraps the card in a container whose only child is the card. The
-    unwrapping stops above the element that holds the label and the link's wrapper
-    side by side, so the label ("Gespeichert") never becomes the header.
+
+def _link_row(anchor: _Element) -> _Element | None:
+    """The lowest element that holds the link next to something else, such as a label."""
+    node = anchor.parent
+    while node is not None:
+        elements = [child for child in node.children if isinstance(child, _Element)]
+        has_text = any(
+            isinstance(child, str) and child.strip() for child in node.children
+        )
+        if has_text or len(elements) > 1:
+            return node
+        node = node.parent
+    return None
+
+
+def _holds(node: _Element, anchor: _Element) -> bool:
+    current: _Element | None = anchor
+    while current is not None:
+        if current is node:
+            return True
+        current = current.parent
+    return False
+
+
+def _starts_with_heading(row: _Element, anchor: _Element) -> bool:
+    for child in row.children:
+        if isinstance(child, str):
+            if child.strip():
+                return False
+            continue
+        if _holds(child, anchor):
+            return False
+        return child.tag in _HEADINGS
+    return False
+
+
+def _unwrap(block: _Element, anchor: _Element) -> _Element:
+    """Step down through wrappers to the card: the first element with more than one part.
+
+    Exports wrap each card in any number of containers (list items, sections, divs)
+    that hold nothing else. The row that holds the link is entered only when a heading
+    leads it, which makes it the card; otherwise its first text is a label such as
+    "Saved on" or "Gespeichert", never the owner.
     """
-    link_wrapper = anchor.parent
-    label_level = link_wrapper.parent if link_wrapper is not None else None
+    row = _link_row(anchor)
     while True:
         elements = [child for child in block.children if isinstance(child, _Element)]
         has_text = any(
             isinstance(child, str) and child.strip() for child in block.children
         )
-        if (
-            has_text
-            or len(elements) != 1
-            or elements[0] in (anchor, link_wrapper, label_level)
-        ):
+        if has_text or len(elements) != 1 or elements[0] is anchor:
+            return block
+        if elements[0] is row and not _starts_with_heading(row, anchor):
             return block
         block = elements[0]
 

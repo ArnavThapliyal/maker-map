@@ -98,6 +98,57 @@ def test_oversized_chunked_upload_without_a_length_is_refused(
     assert response.json()["detail"][0]["message"] == "upload is too large"
 
 
+DASHBOARD = "http://localhost:5173"
+
+
+def chunked_body(megabytes: int) -> Iterator[bytes]:
+    yield b'{"filename": "saved_posts.json", "content": "'
+    for _ in range(megabytes):
+        yield b" " * (1024 * 1024)
+    yield b'"}'
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["from-header", "chunked"])
+def test_refused_upload_can_be_read_by_the_dashboard(
+    client: TestClient, declared: bool
+) -> None:
+    # Without the CORS header the browser hides the 413 behind a network error.
+    headers = {"Content-Type": "application/json", "Origin": DASHBOARD}
+    if declared:
+        headers["Content-Length"] = str(25 * 1024 * 1024)
+        content: bytes | Iterator[bytes] = b"{}"
+    else:
+        content = chunked_body(21)
+
+    response = client.post("/imports/instagram-saved", content=content, headers=headers)
+
+    assert response.status_code == 413
+    assert response.headers["access-control-allow-origin"] == DASHBOARD
+
+
+def test_upload_preflight_and_other_errors_keep_their_cors_headers(
+    client: TestClient,
+) -> None:
+    preflight = client.options(
+        "/imports/instagram-saved",
+        headers={
+            "Origin": DASHBOARD,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+    invalid = client.post(
+        "/imports/instagram-saved",
+        json={"filename": "saved_posts.json"},
+        headers={"Origin": DASHBOARD},
+    )
+
+    assert preflight.status_code == 200
+    assert preflight.headers["access-control-allow-origin"] == DASHBOARD
+    assert invalid.status_code == 422
+    assert invalid.headers["access-control-allow-origin"] == DASHBOARD
+
+
 def test_instagram_saved_accepts_html_and_counts_utf8_bytes(
     client: TestClient,
 ) -> None:

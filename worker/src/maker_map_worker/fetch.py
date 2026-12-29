@@ -20,7 +20,7 @@ from .config import USER_AGENT, Settings
 
 if TYPE_CHECKING:
     from crawl4ai import AsyncWebCrawler
-    from playwright.async_api import BrowserContext, Route
+    from playwright.async_api import BrowserContext, Route, WebSocketRoute
     from playwright.async_api import Page as BrowserPage
 
 log = logging.getLogger(__name__)
@@ -125,17 +125,19 @@ async def resolve_host(host: str) -> list[str]:
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
 _LOCAL_NAT64 = ipaddress.ip_network("64:ff9b:1::/48")
+_TRANSLATED = ipaddress.ip_network("::ffff:0:0:0/96")
+_COMPATIBLE = ipaddress.ip_network("::/96")
 
 
 def _embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
-    """The IPv4 address a mapped, 6to4, Teredo or NAT64 address forwards to."""
+    """The IPv4 address a mapped, translated, compatible, 6to4, Teredo or NAT64 address carries."""
     if ip.ipv4_mapped is not None:
         return ip.ipv4_mapped
     if ip.sixtofour is not None:
         return ip.sixtofour
     if ip.teredo is not None:
         return ip.teredo[1]
-    if ip in _NAT64:
+    if ip in _NAT64 or ip in _TRANSLATED or ip in _COMPATIBLE:
         return ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
     return None
 
@@ -205,13 +207,22 @@ class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
         socket_options: Iterable[httpcore.SOCKET_OPTION] | None = None,
     ) -> httpcore.AsyncNetworkStream:
         addresses = await _public_addresses(host, f"//{host}:{port}")
-        return await self._inner.connect_tcp(
-            addresses[0],
-            port,
-            timeout=timeout,
-            local_address=local_address,
-            socket_options=socket_options,
-        )
+        failure: httpcore.ConnectError | httpcore.ConnectTimeout | None = None
+        # Every address was checked above, so any of them may be tried. A host's first
+        # answer is often IPv6, which a container without an IPv6 route cannot reach.
+        for address in addresses:
+            try:
+                return await self._inner.connect_tcp(
+                    address,
+                    port,
+                    timeout=timeout,
+                    local_address=local_address,
+                    socket_options=socket_options,
+                )
+            except (httpcore.ConnectError, httpcore.ConnectTimeout) as exc:
+                failure = exc
+        assert failure is not None
+        raise failure
 
     async def sleep(self, seconds: float) -> None:
         await self._inner.sleep(seconds)
@@ -450,9 +461,23 @@ async def serve_browser_request(client: httpx.AsyncClient, route: "Route") -> No
 
 
 # Service workers fetch outside page.route, so pages never get to register one.
-_NO_SERVICE_WORKERS = (
-    "Object.defineProperty(Navigator.prototype, 'serviceWorker', {get: () => undefined});"
-)
+_NO_SERVICE_WORKERS = "Object.defineProperty(Navigator.prototype, 'serviceWorker', {get: () => undefined});"
+
+
+# Every request is fulfilled by serve_browser_request, so Chromium itself needs no
+# network. Anything it would still open on its own (speculative preconnects, requests
+# Playwright cannot route) goes to a proxy that does not exist, loopback included, and
+# WebRTC and QUIC, which no proxy carries, are turned off.
+_ISOLATED_CHROMIUM = [
+    "--proxy-server=http://127.0.0.1:9",
+    "--proxy-bypass-list=<-loopback>",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--disable-quic",
+]
+
+
+async def _refuse_web_socket(socket: "WebSocketRoute") -> None:
+    await socket.close(code=1008, reason="the collector opens no WebSockets")
 
 
 class _Browser:
@@ -473,6 +498,8 @@ class _Browser:
         await context.route(
             "**/*", lambda route: serve_browser_request(self._client, route)
         )
+        # context.route never sees WebSocket handshakes; they need their own route.
+        await context.route_web_socket("**/*", _refuse_web_socket)
 
     async def render(self, url: str) -> str | None:
         """The rendered HTML, or None when the browser extra is missing or rendering fails."""
@@ -488,7 +515,9 @@ class _Browser:
         crawler = self._crawler
         if crawler is None:
             crawler = AsyncWebCrawler(
-                config=BrowserConfig(headless=True, user_agent=USER_AGENT)
+                config=BrowserConfig(
+                    headless=True, user_agent=USER_AGENT, extra_args=_ISOLATED_CHROMIUM
+                )
             )
             crawler.crawler_strategy.set_hook(
                 "on_page_context_created", self._guard_context
