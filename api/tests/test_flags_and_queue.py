@@ -193,11 +193,11 @@ def test_list_flags_includes_entity_name(seeded: TestClient) -> None:
             },
         ),
         (
-            "https://instagram.com",
+            "https://www.instagram.com/_u/oak.workshop",
             {
-                "input_kind": "website",
-                "domain": "instagram.com",
-                "url": "https://instagram.com",
+                "input_kind": "social_url",
+                "platform": "instagram",
+                "username": "oak.workshop",
             },
         ),
     ],
@@ -211,7 +211,18 @@ def test_normalise(item: str, expected: dict) -> None:
 
 @pytest.mark.parametrize(
     "item",
-    ["   ", "@", "hello world", "ftp://example.com", "https://"],
+    [
+        "   ",
+        "@",
+        "hello world",
+        "ftp://example.com",
+        "https://",
+        # A social platform's own home page names no seller.
+        "https://instagram.com",
+        "https://www.etsy.com/",
+        "etsy.com",
+        "https://www.instagram.com/not a name/",
+    ],
 )
 def test_normalise_rejects_unusable_items(item: str) -> None:
     with pytest.raises(QuickAddError):

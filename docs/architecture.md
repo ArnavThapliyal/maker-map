@@ -90,7 +90,7 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `DELETE /entities/{id}` | 204; removes handles, sources, flags and the search row |
 | `POST /quick-add` | `{"items": [...]}`, 1–100 non-blank lines; 201 with one queued `quick_add` job per item. If any line is unusable, the whole batch is rejected (422) and nothing is queued. |
 | `GET /jobs` | Filters: `kind`, `status`. An `ig_export_import` job's payload is listed as `{filename, size}`. |
-| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job, its payload shown as `{filename, size}` |
+| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job, its payload shown as `{filename, size}`; a request body over 20 MB is refused with 413 before it is read; the upload is dropped from the job once it is done or failed |
 | `POST /search/nl` | `{"query", "filters"?, "limit"?, "offset"?}`; `{results, applied_filters, parser, note}` (see the search path below) |
 | `POST /recent` | `{"entity_id"}`; 204, 404 for an unknown entity. Keeps the latest 50. |
 | `GET /recent` | `limit` (1–50, default 10); recently viewed records, newest first |
@@ -108,7 +108,7 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `POST /drafts/{id}/approve` | 200 with the published entity; 409 on a handle or id conflict, a deleted target, or a draft already reviewed |
 | `POST /drafts/{id}/reject` | `{"note"?}`; 200 with the rejected draft; 409 if already reviewed |
 
-Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. Social links are read as the seller's profile, including `etsy.com/shop/<name>` and `instagram.com/stories/<name>`; links to a post, reel, listing or video are rejected with a hint to paste the profile link or @handle instead, because they don't name the seller. The collector re-checks this guess and reports what it found in `result.resolved_kind` (see feature 03).
+Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/maker_map_api/quick_add.py`). A bare `name.word` counts as a website only when the last part is 2–6 letters, so `scentira.in` is a website and `veter.atelier` is a handle. Social links are read as the seller's profile, including `etsy.com/shop/<name>`, `instagram.com/stories/<name>` and `instagram.com/_u/<name>`; a social site's own home page, or a path that is not a username, is rejected; links to a post, reel, listing or video are rejected with a hint to paste the profile link or @handle instead, because they don't name the seller. The collector re-checks this guess and reports what it found in `result.resolved_kind` (see feature 03).
 
 ## Search path
 

@@ -329,7 +329,11 @@ def estimate_duty(
         origin_label = origin_rule.name if origin_rule else origin_country
         return {
             "kind": "not_shipped",
-            "message": f"This seller ships only within {origin_label}.",
+            "message": (
+                f"This seller ships only within one state or region of {origin_label}."
+                if shipping_scope == "single_state"
+                else f"This seller ships only within {origin_label}."
+            ),
             "origin_country": origin_country,
             "destination_country": destination_country,
             "hs_chapter": chapter.chapter,
@@ -443,10 +447,12 @@ def estimate_duty(
                 f"shipping = {customs_value:.2f} {dest_currency}"
             )
         else:
-            src_total = round(item_value + shipping_cost, 2)
+            # Each part is converted and rounded on its own, so show both conversions;
+            # one multiplication of the source total would not add up to the amount.
             val_detail = (
-                f"{item_value:.2f} {currency} + {shipping_cost:.2f} {currency} shipping = "
-                f"{src_total:.2f} {currency} × {rate} = {customs_value:.2f} {dest_currency}"
+                f"{item_value:.2f} {currency} ({item_dest:.2f} {dest_currency}) + "
+                f"{shipping_cost:.2f} {currency} shipping ({shipping_dest:.2f} "
+                f"{dest_currency}) at {rate} = {customs_value:.2f} {dest_currency}"
             )
     else:
         customs_value = item_dest
@@ -476,9 +482,7 @@ def estimate_duty(
         else:
             duty = round(customs_value * (mfn_rate / 100.0), 2)
     else:
-        duty = (
-            0.0 if below_duty_dm else round(customs_value * (mfn_rate / 100.0), 2)
-        )
+        duty = 0.0 if below_duty_dm else round(customs_value * (mfn_rate / 100.0), 2)
 
     below_tax_dm = (
         dest_rule.de_minimis_tax > 0 and customs_value <= dest_rule.de_minimis_tax
@@ -539,9 +543,7 @@ def estimate_duty(
         )
         dm_source = flat_rule.source
     elif dest_rule.de_minimis_duty <= 0:
-        dm_detail = (
-            f"No duty de minimis threshold in {dest_rule.name} (standard MFN rate applies)"
-        )
+        dm_detail = f"No duty de minimis threshold in {dest_rule.name} (standard MFN rate applies)"
     else:
         dm_detail = (
             f"Customs value {customs_value:.2f} {dest_currency} > "

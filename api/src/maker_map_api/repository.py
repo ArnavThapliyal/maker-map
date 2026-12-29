@@ -495,6 +495,8 @@ def without_upload(kind: str, payload: JsonValue) -> JsonValue:
     if kind == "ig_export_import" and isinstance(payload, dict):
         filename = payload.get("filename")
         content = payload.get("content")
+        if content is None and "size" in payload:
+            return payload
         size = len(content.encode("utf-8")) if isinstance(content, str) else 0
         return {"filename": filename, "size": size}
     return payload
@@ -661,6 +663,13 @@ def _release_job(
             job_id,
         ),
     )
+    if status in ("done", "failed"):
+        # The worker has read the upload for the last time; keeping megabytes of export
+        # in every row makes each GET /jobs re-read them.
+        conn.execute(
+            "UPDATE jobs SET payload = ? WHERE id = ? AND kind = 'ig_export_import'",
+            (json.dumps(without_upload("ig_export_import", payload)), job_id),
+        )
     # A failed job, or a finished one with nothing new, hands the flag back to the user;
     # a draft keeps it in 'rechecking' until the draft is approved or rejected.
     if status == "failed" or (status == "done" and not has_draft):
