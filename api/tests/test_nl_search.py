@@ -85,6 +85,10 @@ def test_nl_search_rules_international_and_demonyms(
         ("french perfume in uk", "GB", "french perfume"),
         ("dutch oven", None, "dutch oven"),
         ("french press from india", "IN", "french press"),
+        ("french perfume in the uk", "GB", "french perfume"),
+        ("french perfume in US", "US", "french perfume"),
+        ("swedish chairs made in the usa", "US", "swedish chairs"),
+        ("tell us about candles", None, "tell us candles"),
     ],
 )
 def test_rules_take_the_stated_location_and_keep_other_words(
@@ -123,6 +127,22 @@ def test_second_page_past_exact_matches_is_empty_not_relaxed(
     assert [e["id"] for e in first.json()["results"]] == [MAKER]
     assert second.json()["results"] == []
     assert second.json()["applied_filters"]["origin_country"] == "SE"
+
+
+def test_second_page_of_a_relaxed_search_is_empty_not_relaxed_further(
+    seeded: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    # No Indian store ships internationally, so page 1 relaxes the shipping scope and
+    # finds the one Indian store; page 2 must not relax the country instead.
+    query = {"query": "indian international", "limit": 1}
+
+    first = seeded.post("/search/nl", json=query).json()
+    second = seeded.post("/search/nl", json=query | {"offset": 1}).json()
+
+    assert [e["id"] for e in first["results"]] == ["example-decant-store"]
+    assert second["results"] == []
+    assert second["applied_filters"] == first["applied_filters"]
 
 
 def test_nl_search_llm_ok(db_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

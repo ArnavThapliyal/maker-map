@@ -21,10 +21,11 @@ class SearchResult:
     content: str
 
     def mentions(self, needle: str) -> bool:
-        """The needle as a whole word: @co must not match "company" or ".com"."""
+        """The needle as a whole word in the title or snippet: @co must not match
+        "company". The URL is left out, where every host part (www, com) is a word."""
         if not needle:
             return False
-        text = f"{self.url} {self.title} {self.content}".lower()
+        text = f"{self.title} {self.content}".lower()
         word = rf"(?<![a-z0-9]){re.escape(needle.lower())}(?![a-z0-9])"
         return re.search(word, text) is not None
 

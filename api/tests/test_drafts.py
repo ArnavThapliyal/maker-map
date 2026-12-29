@@ -240,14 +240,25 @@ def test_draft_for_another_seller_on_the_same_platform_is_new(
     assert draft["target_entity_id"] is None
 
 
-def test_draft_for_a_page_of_a_published_site_targets_that_seller(
+def test_draft_for_a_platform_home_page_does_not_target_a_seller_on_it(
     client: TestClient,
 ) -> None:
-    _published_on(client, "https://maker-a.example.org/")
+    _published_on(client, "https://ko-fi.com/maker_a")
+    queue_one(client)
+
+    draft = submit(client, new_maker() | {"website": "https://ko-fi.com/"})
+
+    assert draft["target_entity_id"] is None
+
+
+def test_draft_for_the_same_site_ignores_www_and_trailing_slash(
+    client: TestClient,
+) -> None:
+    _published_on(client, "https://maker-a.example.org")
     queue_one(client)
 
     draft = submit(
-        client, new_maker() | {"website": "https://www.maker-a.example.org/about"}
+        client, new_maker() | {"website": "https://www.maker-a.example.org/"}
     )
 
     assert draft["target_entity_id"] == "maker-a"

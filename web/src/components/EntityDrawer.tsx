@@ -91,9 +91,14 @@ function Record({ entity }: { entity: Entity }) {
 export function EntityDrawer() {
   const { entityId, close } = useDrawer()
   const queryClient = useQueryClient()
-  // Keyed by record so an open flag dialog never carries over to another record.
-  const [flaggingId, setFlaggingId] = useState<string | null>(null)
-  const flagging = flaggingId !== null && flaggingId === entityId
+  const [flagging, setFlagging] = useState(false)
+  // Any change of record, closing the drawer included, drops an open flag dialog, so it
+  // never reappears on another record or when this one is opened again.
+  const [shownId, setShownId] = useState(entityId)
+  if (shownId !== entityId) {
+    setShownId(entityId)
+    setFlagging(false)
+  }
   const { data, isPending, error } = useQuery({
     queryKey: ['entity', entityId],
     queryFn: () => api.getEntity(entityId ?? ''),
@@ -120,7 +125,7 @@ export function EntityDrawer() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       // Escape closes the topmost layer: the flag dialog before the drawer under it.
-      if (flagging) setFlaggingId(null)
+      if (flagging) setFlagging(false)
       else close()
     }
     window.addEventListener('keydown', onKey)
@@ -141,13 +146,18 @@ export function EntityDrawer() {
       {error && <p role="alert">Could not load this record: {error.message}</p>}
       {data && (
         <>
-          <button type="button" onClick={() => setFlaggingId(data.id)}>
+          <button type="button" onClick={() => setFlagging(true)}>
             Flag this record
           </button>
           <Record entity={data} />
-          <DutyEstimator key={data.id} entity={data} />
+          <DutyEstimator key={`duty-${data.id}`} entity={data} />
           {flagging && (
-            <FlagDialog key={data.id} entityId={data.id} entityName={data.name} onClose={() => setFlaggingId(null)} />
+            <FlagDialog
+              key={`flag-${data.id}`}
+              entityId={data.id}
+              entityName={data.name}
+              onClose={() => setFlagging(false)}
+            />
           )}
         </>
       )}

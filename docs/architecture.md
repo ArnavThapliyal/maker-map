@@ -72,7 +72,7 @@ Job kinds:
 
 Collector output never goes straight into `entities`. `POST /jobs/{id}/complete` validates `result.draft` against the entity schema and stores it in `drafts` with status `pending`. The draft's `target_entity_id` is the entity it would replace:
 1. the `entity_id` of a `reverify` job;
-2. otherwise an entity with the same id, the same handle (platform and username), or the same website host (ignoring `www.`);
+2. otherwise an entity with the same id, the same handle (platform and username), or the same website (same host ignoring `www.`, and the same path ignoring a trailing slash, so https://ko-fi.com/ never matches https://ko-fi.com/maker_a);
 3. otherwise none, and approving creates a new entity.
 
 Approving writes the record in one transaction (under the target's id when there is one), keeps the entity's existing flags, and resolves the linked flag. Rejecting leaves the entity unchanged and reopens the linked flag. Search and `GET /entities` never show pending drafts.
@@ -91,7 +91,7 @@ Implemented in `api/src/maker_map_api/routes/`. Validation failures return 422 w
 | `DELETE /entities/{id}` | 204; removes handles, sources, flags and the search row |
 | `POST /quick-add` | `{"items": [...]}`, 1–100 non-blank lines; 201 with one queued `quick_add` job per item. If any line is unusable, the whole batch is rejected (422) and nothing is queued. |
 | `GET /jobs` | Filters: `kind`, `status`. An `ig_export_import` job's payload is listed as `{filename, size}`. |
-| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job, its payload shown as `{filename, size}`; a request body over 20 MB is refused with 413 before it is read; the upload is dropped from the job once it is done or failed |
+| `POST /imports/instagram-saved` | `{"filename", "content"}`, a `.json` or `.html` export up to 5 MB; 201 with the queued `ig_export_import` job, its payload shown as `{filename, size}`; a request body over 20 MB is refused with 413, from its Content-Length or, for a chunked body, as soon as the bytes read pass 20 MB (`UploadLimit` in `api/src/maker_map_api/main.py`); the upload is dropped from the job once it is done or failed |
 | `POST /search/nl` | `{"query", "filters"?, "limit"?, "offset"?}`; `{results, applied_filters, parser, note}` (see the search path below) |
 | `POST /recent` | `{"entity_id"}`; 204, 404 for an unknown entity. Keeps the latest 50. |
 | `GET /recent` | `limit` (1–50, default 10); recently viewed records, newest first |
@@ -115,7 +115,7 @@ Quick-Add classifies each line as `handle`, `social_url` or `website` (`api/src/
 
 Keyword search:
 1. `GET /entities?q=...` splits the query into words and quotes each one, so user input can't be read as FTS5 operators. A query with no words is ignored.
-2. SQLite runs FTS5 `MATCH` (all words must match; porter stemming, so `decant` finds `decants`) with the filters as `WHERE` clauses. Results are ordered by `bm25()`, then by `link_confidence`, then by name.
+2. SQLite runs FTS5 `MATCH` (all words must match; porter stemming, so `decant` finds `decants`) with the filters as `WHERE` clauses. Results are ordered with records that have an open or rechecking flag last, then by `bm25()`, then by `link_confidence`, then by name.
 
 Natural-language search (`POST /search/nl`, `api/src/maker_map_api/nl.py`) puts a parsing step in front of the same query:
 1. With `LLM_MODEL` set, the LLM turns the query into keywords and filters through strict JSON-schema output; otherwise, or when the call fails or times out, a rule-based parser does it. `parser` in the response says which one ran.

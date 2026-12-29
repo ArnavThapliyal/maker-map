@@ -1,7 +1,10 @@
+import asyncio
+from types import SimpleNamespace
+
 import httpx
 import pytest
 import respx
-from conftest import NOMINATIM, Rig, fixture_html
+from conftest import NOMINATIM, PUBLIC_IP, Rig, fixture_html
 
 from maker_map_worker.config import Settings
 from maker_map_worker.extract import parse_page, profiles, social_profile
@@ -13,8 +16,11 @@ from maker_map_worker.fetch import (
     FetchError,
     Page,
     RobotsDisallowed,
+    check_target,
     looks_like_js_shell,
+    public_only_transport,
     same_site,
+    serve_browser_request,
 )
 from maker_map_worker.geocode import Geocoder
 from maker_map_worker.score import link_confidence
@@ -134,7 +140,10 @@ def test_link_text_stops_at_the_closing_tag() -> None:
     ("a", "b", "expected"),
     [
         ("https://ko-fi.com/maker_a", "https://ko-fi.com/maker_b", False),
-        ("https://example.com/", "https://www.example.com/about", True),
+        # A host's root is not every page under it: ko-fi.com/ would match all its sellers.
+        ("https://ko-fi.com/", "https://ko-fi.com/maker_a", False),
+        ("https://example.com/", "https://www.example.com/about", False),
+        ("https://example.com", "https://www.example.com/", True),
         ("https://example.com/oak-workshop", "https://example.com/oak-workshop/", True),
         ("https://example.com/oak", "https://example.com/oak-workshop", False),
         ("https://example.com/", "https://example.org/", False),
@@ -165,6 +174,7 @@ def test_same_site_needs_matching_host_and_path(a: str, b: str, expected: bool) 
         ("https://www.youtube.com/channel/UC123", None),
         ("https://www.tiktok.com/video/123", None),
         ("https://www.etsy.com/shop/", None),
+        ("https://mobile.twitter.com/oakworkshop", ("x", "oakworkshop")),
     ],
 )
 def test_social_profile(url: str, expected: tuple[str, str] | None) -> None:
@@ -333,3 +343,110 @@ async def test_oversized_page_is_refused(rig: Rig, web: respx.MockRouter) -> Non
         await rig.fetcher.get("https://example.com/huge")
 
     assert "larger than 5 MB" in caught.value.reason
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        # NAT64 and 6to4 addresses carry an IPv4 address inside a "global" IPv6 one.
+        "http://[64:ff9b::a9fe:a9fe]/latest/meta-data/",
+        "http://[64:ff9b::7f00:1]/",
+        "http://[64:ff9b:1::a00:5]/",
+        "http://[2002:a9fe:a9fe::]/",
+    ],
+)
+async def test_ipv6_wrapping_a_private_ipv4_is_blocked(url: str) -> None:
+    with pytest.raises(BlockedAddress):
+        await check_target(url)
+
+
+async def test_connection_goes_to_the_checked_address_so_dns_cannot_rebind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connections = 0
+
+    async def on_connect(
+        _reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        nonlocal connections
+        connections += 1
+        writer.close()
+
+    # Public when first checked, this machine by the time the connection opens.
+    answers = iter([[PUBLIC_IP], ["127.0.0.1"]])
+
+    async def rebinding(_host: str) -> list[str]:
+        return next(answers)
+
+    monkeypatch.setattr("maker_map_worker.fetch.resolve_host", rebinding)
+    server = await asyncio.start_server(on_connect, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    url = f"http://rebind.test:{port}/"
+
+    async with server, httpx.AsyncClient(transport=public_only_transport()) as client:
+        await check_target(url)
+        with pytest.raises(BlockedAddress):
+            await client.get(url)
+
+    assert connections == 0
+
+
+class FakeRoute:
+    """The parts of a Playwright Route that the browser guard uses."""
+
+    def __init__(self, url: str) -> None:
+        self.request = SimpleNamespace(
+            url=url, method="GET", headers={}, post_data_buffer=None
+        )
+        self.fulfilled: dict[str, object] | None = None
+        self.aborted = False
+
+    async def fulfill(self, **response: object) -> None:
+        self.fulfilled = response
+
+    async def abort(self, *_: object) -> None:
+        self.aborted = True
+
+
+async def test_browser_request_redirected_to_a_private_address_is_aborted(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/app.js").respond(
+        302, headers={"Location": "http://169.254.169.254/latest/meta-data/"}
+    )
+    metadata = web.get(url__regex=r"http://169\.254\.169\.254/.*").respond(200)
+    route = FakeRoute("https://example.com/app.js")
+
+    await serve_browser_request(http, route)
+
+    assert route.aborted is True
+    assert route.fulfilled is None
+    assert metadata.called is False
+
+
+async def test_browser_request_to_instagram_is_aborted(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    instagram = web.get(url__regex=r"https://www\.instagram\.com/.*").respond(200)
+    route = FakeRoute("https://www.instagram.com/embed.js")
+
+    await serve_browser_request(http, route)
+
+    assert route.aborted is True
+    assert instagram.called is False
+
+
+async def test_browser_request_to_a_public_address_is_answered(
+    http: httpx.AsyncClient, web: respx.MockRouter
+) -> None:
+    web.get("https://example.com/app.js").respond(
+        200, content=b"render()", headers={"Content-Type": "text/javascript"}
+    )
+    route = FakeRoute("https://example.com/app.js")
+
+    await serve_browser_request(http, route)
+
+    assert route.aborted is False
+    assert route.fulfilled is not None
+    assert route.fulfilled["status"] == 200
+    assert route.fulfilled["body"] == b"render()"

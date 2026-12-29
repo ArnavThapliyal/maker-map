@@ -162,6 +162,28 @@ async def test_very_short_handle_does_not_claim_unrelated_sites(
     assert shop.called is False
 
 
+@pytest.mark.parametrize(
+    ("handle", "url"),
+    [
+        # A handle that is also a URL part (TLD, www, second-level suffix) names no site.
+        ("com", "https://www.something.com/"),
+        ("www", "https://www.something.com/"),
+        # Only ".uk" used to be cut, so "myshop.co" spelled "shopco".
+        ("shopco", "https://www.myshop.co.uk/"),
+    ],
+)
+async def test_handle_that_is_only_a_url_part_does_not_claim_the_site(
+    rig: Rig, web: respx.MockRouter, handle: str, url: str
+) -> None:
+    search_results(web, [{"url": url, "title": "Some shop", "content": ""}])
+    shop = web.get(url).respond(200, html="<html></html>")
+
+    resolution = await rig.resolver.from_handle(("instagram", handle), "handle")
+
+    assert resolution.pages == []
+    assert shop.called is False
+
+
 async def test_name_dot_word_handle_that_answers_dns_and_200_resolves_to_website(
     settings: Settings, http: httpx.AsyncClient, web: respx.MockRouter
 ) -> None:

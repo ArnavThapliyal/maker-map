@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -74,6 +75,27 @@ def test_oversized_upload_is_refused_from_its_header(client: TestClient) -> None
     )
 
     assert response.status_code == 413
+
+
+def test_oversized_chunked_upload_without_a_length_is_refused(
+    client: TestClient,
+) -> None:
+    chunk = b" " * (1024 * 1024)
+
+    def body() -> Iterator[bytes]:
+        yield b'{"filename": "saved_posts.json", "content": "'
+        for _ in range(21):
+            yield chunk
+        yield b'"}'
+
+    response = client.post(
+        "/imports/instagram-saved",
+        content=body(),
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"][0]["message"] == "upload is too large"
 
 
 def test_instagram_saved_accepts_html_and_counts_utf8_bytes(

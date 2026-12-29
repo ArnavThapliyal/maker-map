@@ -13,7 +13,7 @@ import httpx
 from . import config
 from .api_client import ApiClient
 from .collector import Collector
-from .fetch import Fetcher
+from .fetch import Fetcher, public_only_transport
 from .geocode import Geocoder
 from .llm import LlmExtractor
 from .loop import Worker
@@ -34,9 +34,14 @@ async def build_worker(settings: config.Settings) -> AsyncIterator[Worker]:
         httpx.AsyncClient(
             timeout=timeout, headers=headers, follow_redirects=True
         ) as web_http,
+        # Seller pages are untrusted URLs; SearXNG and Nominatim are configured services
+        # (SearXNG lives on the Compose network), so only page fetches are restricted.
+        httpx.AsyncClient(
+            timeout=timeout, headers=headers, transport=public_only_transport()
+        ) as page_http,
     ):
         api = ApiClient(settings.api_url, settings.worker_id, api_http)
-        fetcher = Fetcher(settings, web_http)
+        fetcher = Fetcher(settings, page_http)
         resolver = Resolver(
             settings, fetcher, SearxClient(settings.searxng_url, web_http)
         )
